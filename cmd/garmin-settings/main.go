@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/twindebank/garmin-settings/garmin"
 	"github.com/twindebank/garmin-settings/settings"
@@ -24,6 +26,7 @@ import (
 const usage = `garmin-settings — manage Garmin Connect device settings
 
 Usage:
+  garmin-settings login                         sign in and cache a token (prompts for MFA)
   garmin-settings devices                       list registered devices
   garmin-settings get <device-id> [filter]      show current settings, filtered by substring
   garmin-settings set <device-id> <setting> <value>
@@ -79,6 +82,12 @@ func run() error {
 	}
 
 	store := garmin.NewFileTokenStore(*tokenPath)
+
+	// login writes the token rather than consuming one, so it runs before the client is built.
+	if args[0] == "login" {
+		return login(ctx, store, *tokenPath)
+	}
+
 	api, err := garmin.New(garmin.Options{TokenSource: garmin.NewRefreshingTokenSource(store, nil)})
 	if err != nil {
 		return fmt.Errorf("build client: %w", err)
@@ -143,6 +152,52 @@ func getSettings(ctx context.Context, client *settings.Client, args []string) er
 		fmt.Fprintf(writer, "%s\t%s\n", value.ID, describe(value))
 	}
 	return writer.Flush()
+}
+
+// login signs in and caches a token. Credentials come from the environment so they never appear in
+// shell history or the process list.
+func login(ctx context.Context, store garmin.TokenStore, tokenPath string) error {
+	email, password := os.Getenv("GARMIN_EMAIL"), os.Getenv("GARMIN_PASSWORD")
+	if email == "" || password == "" {
+		return errors.New("login: set GARMIN_EMAIL and GARMIN_PASSWORD")
+	}
+
+	fmt.Fprintln(os.Stderr, "signing in...")
+	result, err := garmin.Login(ctx, garmin.LoginOptions{
+		Credentials: garmin.Credentials{Email: email, Password: password},
+	})
+	if err != nil {
+		return err
+	}
+
+	token := result.Token
+	if result.MFARequired() {
+		// The challenge lives on this pending value, so the code has to be read here in-process.
+		destination := result.Pending.SentTo
+		if destination == "" {
+			destination = string(result.Pending.Method)
+		}
+		fmt.Fprintf(os.Stderr, "MFA required (%s). Enter the code: ", destination)
+
+		code, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			return fmt.Errorf("read MFA code: %w", err)
+		}
+		token, err = result.Pending.Complete(ctx, strings.TrimSpace(code))
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := store.Save(ctx, token); err != nil {
+		return fmt.Errorf("save token: %w", err)
+	}
+	expiry, err := token.Expiry()
+	if err != nil {
+		return fmt.Errorf("signed in but the token looks malformed: %w", err)
+	}
+	fmt.Printf("signed in; token cached to %s (expires %s)\n", tokenPath, expiry.Format(time.RFC3339))
+	return nil
 }
 
 func searchSettings(term string) error {

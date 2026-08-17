@@ -87,11 +87,41 @@ format `python-garminconnect` writes — so a token bootstrapped there works unc
 `TokenStore` and `TokenSource` are interfaces. `FileTokenStore` persists to disk; `MemoryTokenStore`
 suits a host that keeps the token in its own encrypted store.
 
-**Initial login is not yet implemented here.** An account with MFA cannot log in headlessly, and the
-SSO challenge state cannot be serialised across a process boundary — login and MFA completion must
-happen in one process. The intended shape is `Login` returning a `PendingLogin` held in memory, which
-a long-lived host completes with a code from the user. For now, obtain the first token with
-`python-garminconnect` and copy the file.
+### Signing in
+
+```console
+$ export GARMIN_EMAIL=... GARMIN_PASSWORD=...
+$ garmin-settings login
+signing in...
+MFA required (a***@example.com). Enter the code: 123456
+signed in; token cached to ~/.config/garmin-settings/token.json
+```
+
+`Login` drives Garmin's SSO widget flow: embed page, CSRF, credential POST, then a CAS service
+ticket redeemed for an OAuth token. Credentials come from the environment so they never reach shell
+history.
+
+**MFA is a two-step API by necessity.** `Login` returns a `LoginResult`; if `MFARequired()` is true,
+its `Pending` field holds a live SSO session — cookies plus the challenge page — which **cannot be
+serialised or handed to another process**. Whoever collects the code must call `Complete` on that
+same value:
+
+```go
+result, err := garmin.Login(ctx, garmin.LoginOptions{Credentials: creds})
+if result.MFARequired() {
+    fmt.Println("code sent to", result.Pending.SentTo) // masked destination
+    token, err = result.Pending.Complete(ctx, code)
+}
+```
+
+A long-lived host — an MCP server, a CLI blocked on stdin — can hold the pending login across turns
+and pass a code through whenever the user supplies it. A process that exits between the two steps
+cannot resume the login and must start again.
+
+Two details worth keeping if this is ever rewritten: there is a deliberate delay between loading the
+sign-in form and posting to it (Garmin's WAF blocks an instant POST), and Garmin does not always send
+an email/SMS code during the credential POST, so delivery is explicitly requested when the challenge
+page does not report one already sent.
 
 ## Things the API does that will surprise you
 
