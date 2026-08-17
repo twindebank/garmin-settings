@@ -158,7 +158,7 @@ func refresh(ctx context.Context, client *http.Client, token Token) (Token, erro
 	if err != nil {
 		return Token{}, fmt.Errorf("send refresh request: %w", err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeBody(response)
 
 	body, err := readAll(response)
 	if err != nil {

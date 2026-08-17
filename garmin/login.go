@@ -288,7 +288,7 @@ func (p *PendingLogin) requestCode(ctx context.Context, mfaVars map[string]strin
 	if err != nil {
 		return fmt.Errorf("request MFA code: %w", err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeBody(response)
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		return fmt.Errorf("read MFA code response: %w", err)
@@ -330,7 +330,7 @@ func exchangeServiceTicket(ctx context.Context, client *http.Client, ticket, ser
 			return Token{}, fmt.Errorf("send ticket exchange request: %w", err)
 		}
 		body, readErr := io.ReadAll(response.Body)
-		_ = response.Body.Close()
+		closeBody(response)
 		if readErr != nil {
 			return Token{}, fmt.Errorf("read ticket exchange response: %w", readErr)
 		}
@@ -437,7 +437,7 @@ func ssoDo(
 	if err != nil {
 		return ssoResponse{}, fmt.Errorf("send %s %s: %w", method, target, err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeBody(response)
 
 	raw, err := io.ReadAll(response.Body)
 	if err != nil {

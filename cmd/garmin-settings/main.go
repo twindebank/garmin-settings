@@ -45,7 +45,10 @@ Flags:
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		// The only unchecked write in the program, deliberately: if stderr itself cannot be written
+		// to there is nowhere left to report that, and the non-zero exit status still signals the
+		// failure. Everywhere else uses output, which keeps its first write error.
+		fmt.Fprintf(os.Stderr, "error: %v\n", err) //nolint:errcheck // nowhere to report a stderr failure
 		os.Exit(1)
 	}
 }
@@ -69,10 +72,11 @@ func run() error {
 	// `fields` and `search` are pure local data, so they must not require a token.
 	switch args[0] {
 	case "fields":
+		stdout := newOutput(os.Stdout)
 		for _, field := range settings.KnownFields() {
-			fmt.Println(field)
+			stdout.println(field)
 		}
-		return nil
+		return stdout.Err()
 	case "search":
 		term := ""
 		if len(args) > 1 {
@@ -162,7 +166,8 @@ func login(ctx context.Context, store garmin.TokenStore, tokenPath string) error
 		return errors.New("login: set GARMIN_EMAIL and GARMIN_PASSWORD")
 	}
 
-	fmt.Fprintln(os.Stderr, "signing in...")
+	stderr, stdout := newOutput(os.Stderr), newOutput(os.Stdout)
+	stderr.println("signing in...")
 	result, err := garmin.Login(ctx, garmin.LoginOptions{
 		Credentials: garmin.Credentials{Email: email, Password: password},
 	})
@@ -177,7 +182,7 @@ func login(ctx context.Context, store garmin.TokenStore, tokenPath string) error
 		if destination == "" {
 			destination = string(result.Pending.Method)
 		}
-		fmt.Fprintf(os.Stderr, "MFA required (%s). Enter the code: ", destination)
+		stderr.printf("MFA required (%s). Enter the code: ", destination)
 
 		code, err := bufio.NewReader(os.Stdin).ReadString('\n')
 		if err != nil {
@@ -196,8 +201,8 @@ func login(ctx context.Context, store garmin.TokenStore, tokenPath string) error
 	if err != nil {
 		return fmt.Errorf("signed in but the token looks malformed: %w", err)
 	}
-	fmt.Printf("signed in; token cached to %s (expires %s)\n", tokenPath, expiry.Format(time.RFC3339))
-	return nil
+	stdout.printf("signed in; token cached to %s (expires %s)\n", tokenPath, expiry.Format(time.RFC3339))
+	return errors.Join(stderr.Err(), stdout.Err())
 }
 
 func searchSettings(term string) error {
@@ -265,10 +270,11 @@ func setSetting(
 	if err != nil {
 		return err
 	}
+	warnings := newOutput(os.Stderr)
 	if _, exists := before.Find(definition.ID); !exists {
 		// Writing a setting that has never been set cannot be undone: Garmin has no way to return
 		// it to unset. Worth saying out loud before it happens.
-		fmt.Fprintf(os.Stderr,
+		warnings.printf(
 			"warning: %s is currently unset on this device; writing it cannot be undone\n", definition.ID)
 	}
 
@@ -285,9 +291,10 @@ func setSetting(
 	if !ok {
 		return fmt.Errorf("wrote %s but the server did not echo it back", definition.ID)
 	}
-	fmt.Printf("%s = %s\n", definition.ID, describe(written))
-	fmt.Println("note: the change reaches the watch on its next sync; there is no way to force one")
-	return nil
+	stdout := newOutput(os.Stdout)
+	stdout.printf("%s = %s\n", definition.ID, describe(written))
+	stdout.println("note: the change reaches the watch on its next sync; there is no way to force one")
+	return errors.Join(warnings.Err(), stdout.Err())
 }
 
 func listScreens(ctx context.Context, client *settings.Client, args []string) error {
@@ -305,8 +312,9 @@ func listScreens(ctx context.Context, client *settings.Client, args []string) er
 	}
 	screens := settings.DataScreens(document)
 	if len(screens) == 0 {
-		fmt.Println("no data screens configured on this device")
-		return nil
+		stdout := newOutput(os.Stdout)
+		stdout.println("no data screens configured on this device")
+		return stdout.Err()
 	}
 	writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(writer, "ACTIVITY\tPAGE\tZONES\tFIELDS")
@@ -355,8 +363,9 @@ func setScreen(ctx context.Context, api *garmin.Client, client *settings.Client,
 		Fields:   fields,
 		Zones:    len(fields),
 	}
+	warnings := newOutput(os.Stderr)
 	for _, unknown := range screen.UnknownFields() {
-		fmt.Fprintf(os.Stderr, "warning: %q is not a known field name; the server may reject it\n", unknown)
+		warnings.printf("warning: %q is not a known field name; the server may reject it\n", unknown)
 	}
 
 	written, err := client.SetDataScreen(ctx, settings.SetDataScreenParams{
@@ -367,9 +376,10 @@ func setScreen(ctx context.Context, api *garmin.Client, client *settings.Client,
 	if err != nil {
 		return err
 	}
-	fmt.Printf("wrote %s\n", written)
-	fmt.Println("note: the change reaches the watch on its next sync; there is no way to force one")
-	return nil
+	stdout := newOutput(os.Stdout)
+	stdout.printf("wrote %s\n", written)
+	stdout.println("note: the change reaches the watch on its next sync; there is no way to force one")
+	return errors.Join(warnings.Err(), stdout.Err())
 }
 
 // --- helpers ---

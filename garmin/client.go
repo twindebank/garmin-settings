@@ -121,7 +121,7 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("send request: %w", err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeBody(response)
 
 	raw, err := io.ReadAll(response.Body)
 	if err != nil {
