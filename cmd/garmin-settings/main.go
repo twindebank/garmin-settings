@@ -1,0 +1,364 @@
+// Command garmin-settings inspects and updates Garmin Connect device settings.
+//
+// Authentication uses a cached OAuth token; see README.md for how to obtain one. The token is
+// refreshed automatically and written back, so ordinary use needs no credentials and no MFA.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+
+	"github.com/twindebank/garmin-settings/garmin"
+	"github.com/twindebank/garmin-settings/settings"
+)
+
+const usage = `garmin-settings — manage Garmin Connect device settings
+
+Usage:
+  garmin-settings devices                       list registered devices
+  garmin-settings get <device-id> [filter]      show current settings, filtered by substring
+  garmin-settings set <device-id> <setting> <value>
+                                                write any setting, e.g. TIME_FORMAT time_twenty_four_hr
+  garmin-settings search [term]                 find setting names and their value types
+
+  garmin-settings screens <device-id>           show activity data screens
+  garmin-settings set-screen <device-id> <sport> <page> <field,field,...>
+                                                write one data screen
+  garmin-settings fields                        list known data field names
+
+Flags:
+  -token <path>    token file (default $GARMIN_TOKEN or ~/.config/garmin-settings/token.json)
+  -sport <name>    scope a per-activity setting to a sport (for 'set')
+`
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	tokenPath := flag.String("token", defaultTokenPath(), "path to the token file")
+	sportName := flag.String("sport", "", "scope a per-activity setting to this sport")
+	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	flag.Parse()
+
+	args := flag.Args()
+	if len(args) == 0 {
+		flag.Usage()
+		return errors.New("no command given")
+	}
+
+	// Ctrl-C should abort in-flight requests rather than leave a half-applied write.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// `fields` and `search` are pure local data, so they must not require a token.
+	switch args[0] {
+	case "fields":
+		for _, field := range settings.KnownFields() {
+			fmt.Println(field)
+		}
+		return nil
+	case "search":
+		term := ""
+		if len(args) > 1 {
+			term = args[1]
+		}
+		return searchSettings(term)
+	}
+
+	store := garmin.NewFileTokenStore(*tokenPath)
+	api, err := garmin.New(garmin.Options{TokenSource: garmin.NewRefreshingTokenSource(store, nil)})
+	if err != nil {
+		return fmt.Errorf("build client: %w", err)
+	}
+	client := settings.NewClient(api)
+
+	switch args[0] {
+	case "devices":
+		return listDevices(ctx, api)
+	case "get":
+		return getSettings(ctx, client, args[1:])
+	case "set":
+		return setSetting(ctx, api, client, args[1:], *sportName)
+	case "screens":
+		return listScreens(ctx, client, args[1:])
+	case "set-screen":
+		return setScreen(ctx, api, client, args[1:])
+	default:
+		flag.Usage()
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+func listDevices(ctx context.Context, api *garmin.Client) error {
+	devices, err := api.Devices(ctx)
+	if err != nil {
+		return err
+	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(writer, "DEVICE ID\tAPPLICATION KEY\tNAME\tFIRMWARE")
+	for _, device := range devices {
+		fmt.Fprintf(writer, "%d\t%s\t%s\t%s\n",
+			device.DeviceID, device.ApplicationKey, device.ProductName, device.FirmwareVersion)
+	}
+	return writer.Flush()
+}
+
+func getSettings(ctx context.Context, client *settings.Client, args []string) error {
+	if len(args) < 1 {
+		return errors.New("get: need a device id")
+	}
+	deviceID, err := parseDeviceID(args[0])
+	if err != nil {
+		return err
+	}
+	filter := ""
+	if len(args) > 1 {
+		filter = strings.ToUpper(args[1])
+	}
+
+	document, err := client.Get(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+
+	writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(writer, "SETTING\tVALUE")
+	for _, value := range document.Values {
+		if filter != "" && !strings.Contains(strings.ToUpper(string(value.ID)), filter) {
+			continue
+		}
+		fmt.Fprintf(writer, "%s\t%s\n", value.ID, describe(value))
+	}
+	return writer.Flush()
+}
+
+func searchSettings(term string) error {
+	matches := settings.Search(term)
+	if len(matches) == 0 {
+		return fmt.Errorf("no known setting matches %q", term)
+	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(writer, "SETTING\tTYPE\tNOTES")
+	for _, definition := range matches {
+		var notes []string
+		if definition.Scoped {
+			notes = append(notes, "per-activity (needs -sport)")
+		}
+		if definition.ReadOnly {
+			notes = append(notes, "read-only")
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\n", definition.ID, definition.Kind, strings.Join(notes, ", "))
+	}
+	return writer.Flush()
+}
+
+func setSetting(
+	ctx context.Context,
+	api *garmin.Client,
+	client *settings.Client,
+	args []string,
+	sportName string,
+) error {
+	if len(args) < 3 {
+		return errors.New("set: need <device-id> <setting> <value>")
+	}
+	deviceID, err := parseDeviceID(args[0])
+	if err != nil {
+		return err
+	}
+	definition, err := settings.Resolve(args[1])
+	if err != nil {
+		return err
+	}
+	value, err := settings.ParseValue(definition, args[2])
+	if err != nil {
+		return err
+	}
+
+	if definition.Scoped {
+		if sportName == "" {
+			return fmt.Errorf("%s is a per-activity setting; pass -sport", definition.ID)
+		}
+		sport, err := settings.ParseSport(sportName)
+		if err != nil {
+			return err
+		}
+		value = settings.ScopeToActivity(value, settings.Activity{Sport: sport})
+	} else if sportName != "" {
+		return fmt.Errorf("%s is not a per-activity setting; drop -sport", definition.ID)
+	}
+
+	device, err := api.Device(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+
+	before, err := client.Get(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+	if _, exists := before.Find(definition.ID); !exists {
+		// Writing a setting that has never been set cannot be undone: Garmin has no way to return
+		// it to unset. Worth saying out loud before it happens.
+		fmt.Fprintf(os.Stderr,
+			"warning: %s is currently unset on this device; writing it cannot be undone\n", definition.ID)
+	}
+
+	result, err := client.Set(ctx, settings.SetParams{
+		DeviceID:       deviceID,
+		ApplicationKey: device.ApplicationKey,
+		Values:         []settings.Value{value},
+	})
+	if err != nil {
+		return err
+	}
+
+	written, ok := result.Find(definition.ID)
+	if !ok {
+		return fmt.Errorf("wrote %s but the server did not echo it back", definition.ID)
+	}
+	fmt.Printf("%s = %s\n", definition.ID, describe(written))
+	fmt.Println("note: the change reaches the watch on its next sync; there is no way to force one")
+	return nil
+}
+
+func listScreens(ctx context.Context, client *settings.Client, args []string) error {
+	if len(args) < 1 {
+		return errors.New("screens: need a device id")
+	}
+	deviceID, err := parseDeviceID(args[0])
+	if err != nil {
+		return err
+	}
+
+	document, err := client.Get(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+	screens := settings.DataScreens(document)
+	if len(screens) == 0 {
+		fmt.Println("no data screens configured on this device")
+		return nil
+	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(writer, "ACTIVITY\tPAGE\tZONES\tFIELDS")
+	for _, screen := range screens {
+		fields := make([]string, 0, len(screen.Fields))
+		for _, field := range screen.Fields {
+			fields = append(fields, string(field))
+		}
+		fmt.Fprintf(writer, "%s\t%d\t%d\t%s\n",
+			screen.Activity, screen.Page, screen.Zones, strings.Join(fields, ", "))
+	}
+	return writer.Flush()
+}
+
+func setScreen(ctx context.Context, api *garmin.Client, client *settings.Client, args []string) error {
+	if len(args) < 4 {
+		return errors.New("set-screen: need <device-id> <sport> <page> <field,field,...>")
+	}
+	deviceID, err := parseDeviceID(args[0])
+	if err != nil {
+		return err
+	}
+	sport, err := settings.ParseSport(args[1])
+	if err != nil {
+		return err
+	}
+	page, err := strconv.Atoi(args[2])
+	if err != nil {
+		return fmt.Errorf("parse page %q: %w", args[2], err)
+	}
+
+	var fields []settings.Field
+	for _, name := range strings.Split(args[3], ",") {
+		fields = append(fields, settings.Field(strings.ToUpper(strings.TrimSpace(name))))
+	}
+
+	// The application key must match the device, so look it up rather than making the caller supply it.
+	device, err := api.Device(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+
+	screen := settings.DataScreen{
+		Activity: settings.Activity{Sport: sport},
+		Page:     page,
+		Fields:   fields,
+		Zones:    len(fields),
+	}
+	for _, unknown := range screen.UnknownFields() {
+		fmt.Fprintf(os.Stderr, "warning: %q is not a known field name; the server may reject it\n", unknown)
+	}
+
+	written, err := client.SetDataScreen(ctx, settings.SetDataScreenParams{
+		DeviceID:       deviceID,
+		ApplicationKey: device.ApplicationKey,
+		Screen:         screen,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s\n", written)
+	fmt.Println("note: the change reaches the watch on its next sync; there is no way to force one")
+	return nil
+}
+
+// --- helpers ---
+
+func parseDeviceID(raw string) (garmin.DeviceID, error) {
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse device id %q: %w", raw, err)
+	}
+	return garmin.DeviceID(value), nil
+}
+
+// describe renders whichever value slot is populated.
+func describe(value settings.Value) string {
+	if text, ok := value.String(); ok {
+		return text
+	}
+	if number, ok := value.Int(); ok {
+		return strconv.Itoa(number)
+	}
+	if flag, ok := value.Bool(); ok {
+		return strconv.FormatBool(flag)
+	}
+	if number, ok := value.Float(); ok {
+		return strconv.FormatFloat(number, 'g', -1, 64)
+	}
+	if value.PageDTO != nil {
+		return fmt.Sprintf("%v", value.PageDTO.DisplayFields)
+	}
+	if len(value.StringMap) > 0 {
+		return fmt.Sprintf("%v", value.StringMap)
+	}
+	return "(empty)"
+}
+
+func defaultTokenPath() string {
+	if path := os.Getenv("GARMIN_TOKEN"); path != "" {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		// Fall back to the working directory rather than failing before flag parsing; an unusable
+		// path surfaces as a clear "no token" error later.
+		return "token.json"
+	}
+	return filepath.Join(home, ".config", "garmin-settings", "token.json")
+}
