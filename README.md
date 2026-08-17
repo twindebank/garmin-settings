@@ -44,6 +44,7 @@ import `garmin` alone.
 ## CLI
 
 ```
+garmin-settings login                       sign in and cache a token (prompts for MFA)
 garmin-settings devices                     list registered devices
 garmin-settings get <device-id> [filter]    show current settings, filtered by substring
 garmin-settings set <device-id> <setting> <value>
