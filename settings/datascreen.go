@@ -117,7 +117,7 @@ func DataScreens(document Document) []DataScreen {
 	var screens []DataScreen
 	for _, value := range document.FindAll(DataFieldPages) {
 		activity, page, ok := screenKey(value)
-		if !ok || value.PageDTO == nil {
+		if !ok || value.PageDTO == nil || len(value.PageDTO.DisplayFields) == 0 {
 			continue
 		}
 		screen := DataScreen{Activity: activity, Page: page, Fields: value.PageDTO.DisplayFields}
@@ -140,9 +140,7 @@ type SetDataScreenParams struct {
 
 // SetDataScreen writes one activity data screen.
 //
-// This overwrites the screen at that activity and page if one exists. There is no delete: removing
-// a screen requires a StatefulenessSettingId.DELETED tombstone against a numeric setting id, and
-// that name-to-number mapping is not yet known.
+// This overwrites the screen at that activity and page if one exists.
 func (c *Client) SetDataScreen(ctx context.Context, params SetDataScreenParams) (DataScreen, error) {
 	if err := params.Screen.Validate(); err != nil {
 		return DataScreen{}, fmt.Errorf("invalid data screen: %w", err)
@@ -168,7 +166,52 @@ func (c *Client) SetDataScreen(ctx context.Context, params SetDataScreenParams) 
 		params.Screen.Activity, params.Screen.Page)
 }
 
+// RemoveDataScreenParams names the data screen to remove.
+type RemoveDataScreenParams struct {
+	DeviceID       garmin.DeviceID
+	ApplicationKey garmin.ApplicationKey
+	Activity       Activity
+	Page           int
+}
+
+// RemoveDataScreen takes one data screen off a device and returns the screen it removed.
+//
+// A page with no fields and no zones is how Garmin itself stores a screen removed on the watch.
+func (c *Client) RemoveDataScreen(ctx context.Context, params RemoveDataScreenParams) (DataScreen, error) {
+	document, err := c.Get(ctx, params.DeviceID)
+	if err != nil {
+		return DataScreen{}, err
+	}
+	removed, found := findScreen(document, params.Activity, params.Page)
+	if !found {
+		return DataScreen{}, fmt.Errorf("device %d has no screen at %s page %d", params.DeviceID, params.Activity, params.Page)
+	}
+
+	empty := DataScreen{Activity: params.Activity, Page: params.Page, Fields: []Field{}}
+	result, err := c.Set(ctx, SetParams{
+		DeviceID:       params.DeviceID,
+		ApplicationKey: params.ApplicationKey,
+		Values:         empty.values(),
+	})
+	if err != nil {
+		return DataScreen{}, fmt.Errorf("remove data screen: %w", err)
+	}
+	if _, remains := findScreen(result, params.Activity, params.Page); remains {
+		return DataScreen{}, fmt.Errorf("Garmin kept the screen at %s page %d", params.Activity, params.Page)
+	}
+	return removed, nil
+}
+
 // --- helpers ---
+
+func findScreen(document Document, activity Activity, page int) (DataScreen, bool) {
+	for _, screen := range DataScreens(document) {
+		if screen.Activity == activity && screen.Page == page {
+			return screen, true
+		}
+	}
+	return DataScreen{}, false
+}
 
 // screenKey pulls the activity and page attributes off a data-screen value.
 func screenKey(value Value) (Activity, int, bool) {

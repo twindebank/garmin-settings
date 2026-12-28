@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/twindebank/garmin-settings/connect"
 	"github.com/twindebank/garmin-settings/garmin"
 	"github.com/twindebank/garmin-settings/settings"
 )
@@ -36,7 +38,13 @@ Usage:
   garmin-settings screens <device-id>           show activity data screens
   garmin-settings set-screen <device-id> <sport> <page> <field,field,...>
                                                 write one data screen
+  garmin-settings remove-screen <device-id> <sport> <page>
+                                                remove one data screen
   garmin-settings fields                        list known data field names
+
+  garmin-settings endpoints [term]              list the Garmin Connect endpoints 'call' takes
+  garmin-settings call <endpoint> [name=value ...] [-body <json>]
+                                                call one endpoint and print its JSON
 
 Flags:
   -token <path>    token file (default $GARMIN_TOKEN or ~/.config/garmin-settings/token.json)
@@ -83,6 +91,12 @@ func run() error {
 			term = args[1]
 		}
 		return searchSettings(term)
+	case "endpoints":
+		term := ""
+		if len(args) > 1 {
+			term = args[1]
+		}
+		return listEndpoints(term)
 	}
 
 	store := garmin.NewFileTokenStore(*tokenPath)
@@ -109,6 +123,10 @@ func run() error {
 		return listScreens(ctx, client, args[1:])
 	case "set-screen":
 		return setScreen(ctx, api, client, args[1:])
+	case "remove-screen":
+		return removeScreen(ctx, api, client, args[1:])
+	case "call":
+		return callEndpoint(ctx, connect.New(api), args[1:])
 	default:
 		flag.Usage()
 		return fmt.Errorf("unknown command %q", args[0])
@@ -380,6 +398,92 @@ func setScreen(ctx context.Context, api *garmin.Client, client *settings.Client,
 	stdout.printf("wrote %s\n", written)
 	stdout.println("note: the change reaches the watch on its next sync; there is no way to force one")
 	return errors.Join(warnings.Err(), stdout.Err())
+}
+
+func removeScreen(ctx context.Context, api *garmin.Client, client *settings.Client, args []string) error {
+	if len(args) < 3 {
+		return errors.New("remove-screen: need <device-id> <sport> <page>")
+	}
+	deviceID, err := parseDeviceID(args[0])
+	if err != nil {
+		return err
+	}
+	sport, err := settings.ParseSport(args[1])
+	if err != nil {
+		return err
+	}
+	page, err := strconv.Atoi(args[2])
+	if err != nil {
+		return fmt.Errorf("parse page %q: %w", args[2], err)
+	}
+	device, err := api.Device(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+	removed, err := client.RemoveDataScreen(ctx, settings.RemoveDataScreenParams{
+		DeviceID:       deviceID,
+		ApplicationKey: device.ApplicationKey,
+		Activity:       settings.Activity{Sport: sport},
+		Page:           page,
+	})
+	if err != nil {
+		return err
+	}
+	stdout := newOutput(os.Stdout)
+	stdout.printf("removed %s\n", removed)
+	stdout.println("note: the change reaches the watch on its next sync; there is no way to force one")
+	return stdout.Err()
+}
+
+func listEndpoints(term string) error {
+	stdout := newOutput(os.Stdout)
+	for _, endpoint := range connect.Endpoints() {
+		if !strings.Contains(string(endpoint.Name)+" "+endpoint.Description, term) {
+			continue
+		}
+		var parameters []string
+		for _, parameter := range endpoint.Parameters() {
+			name := parameter.Name
+			if !parameter.Required {
+				name = "[" + name + "]"
+			}
+			parameters = append(parameters, name)
+		}
+		stdout.printf("%s (%s) %s\n    %s\n", endpoint.Name, endpoint.Effect, strings.Join(parameters, " "), endpoint.Description)
+		if endpoint.Body != "" {
+			stdout.printf("    body: %s\n", endpoint.Body)
+		}
+	}
+	return stdout.Err()
+}
+
+func callEndpoint(ctx context.Context, client *connect.Client, args []string) error {
+	if len(args) < 1 {
+		return errors.New("call: need an endpoint name; 'endpoints' lists them")
+	}
+	params := connect.CallParams{Endpoint: connect.EndpointName(args[0]), Values: map[string]string{}}
+	for i := 1; i < len(args); i++ {
+		if args[i] == "-body" {
+			if i+1 == len(args) {
+				return errors.New("call: -body needs a JSON value")
+			}
+			i++
+			params.Body = json.RawMessage(args[i])
+			continue
+		}
+		name, value, found := strings.Cut(args[i], "=")
+		if !found {
+			return fmt.Errorf("call: %q is not name=value", args[i])
+		}
+		params.Values[name] = value
+	}
+	rsp, err := client.Call(ctx, params)
+	if err != nil {
+		return err
+	}
+	stdout := newOutput(os.Stdout)
+	stdout.println(string(rsp))
+	return stdout.Err()
 }
 
 // --- helpers ---
