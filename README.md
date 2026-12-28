@@ -106,7 +106,7 @@ workout, err := client.CreateWorkout(ctx, connect.Workout{
 - `ImportCourse` saves a GPX, TCX or FIT route as a private course.
 - `Download` fetches an activity, course or workout as a file.
 - Garmin accepts a strength exercise name that does not exist. `CheckExercises` finds those before saving.
-- A course cannot be deleted for a few seconds after it is saved. Garmin answers HTTP 429 until then.
+- Garmin answers HTTP 429 to deleting a course that was only just saved.
 
 ## The settings catalogue
 
