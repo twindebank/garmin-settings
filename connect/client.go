@@ -152,23 +152,31 @@ func (e Endpoint) checkBodyID(params CallParams) (json.RawMessage, error) {
 	if e.IDField == "" {
 		return params.Body, nil
 	}
-	parameter := e.Parameters()[0].Name
-	id := params.Values[parameter]
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(params.Body, &fields); err != nil || fields == nil {
 		return nil, fmt.Errorf("the body for %s must be a JSON object", e.Name)
 	}
-	if given, ok := fields[e.IDField]; ok {
-		if strings.Trim(string(given), `"`) != id {
-			return nil, fmt.Errorf("the body's %s is %s, but %s is %s", e.IDField, given, parameter, id)
+	for name := range fields {
+		if name != e.IDField && strings.EqualFold(name, e.IDField) {
+			return nil, fmt.Errorf("the body's %s must be written %s", name, e.IDField)
 		}
-		return params.Body, nil
 	}
-	if e.CurrentValueEndpoint != "" {
-		// The current object already holds its id.
-		return params.Body, nil
+	given, ok := fields[e.IDField]
+	parameters := e.Parameters()
+	switch {
+	case len(parameters) == 0:
+		if ok && string(given) != "null" {
+			return nil, fmt.Errorf("%s makes a new object, so its body cannot have %s %s", e.Name, e.IDField, given)
+		}
+	case ok:
+		if id := params.Values[parameters[0].Name]; strings.Trim(string(given), `"`) != id {
+			return nil, fmt.Errorf("the body's %s is %s, but %s is %s", e.IDField, given, parameters[0].Name, id)
+		}
+	case e.CurrentValueEndpoint == "":
+		// An endpoint that merges gets its id from the current object.
+		fields[e.IDField] = json.RawMessage(params.Values[parameters[0].Name])
 	}
-	fields[e.IDField] = json.RawMessage(id)
+	// Written out again, so a field given twice is sent once.
 	return json.Marshal(fields)
 }
 

@@ -196,10 +196,10 @@ func (c *Client) RemoveDataScreen(ctx context.Context, params RemoveDataScreenPa
 	}
 	after, err := c.Get(ctx, params.DeviceID)
 	if err != nil {
-		return DataScreen{}, fmt.Errorf("check the data screen is gone: %w", err)
+		return DataScreen{}, fmt.Errorf("removed %s, but could not check it is gone: %w", removed, err)
 	}
 	if findScreen(after, params.Activity, params.Page) != nil {
-		return DataScreen{}, fmt.Errorf("Garmin kept the screen at %s page %d", params.Activity, params.Page)
+		return DataScreen{}, fmt.Errorf("Garmin kept the screen %s", removed)
 	}
 	return *removed, nil
 }

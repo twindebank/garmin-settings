@@ -6,12 +6,12 @@ import "net/http"
 var writes = []Endpoint{
 	// Activities.
 	{
-		Name: "activities.create", Effect: EffectChange, Method: http.MethodPost, Path: "/activity-service/activity",
+		Name: "activities.create", Effect: EffectChange, IDField: "activityId", Method: http.MethodPost, Path: "/activity-service/activity",
 		Description: "Add an activity by hand.",
 		Body:        `{"activityName":"Gym","activityTypeDTO":{"typeKey":"strength_training"},"accessControlRuleDTO":{"typeId":2,"typeKey":"private"},"timeZoneUnitDTO":{"unitKey":"Europe/London"},"metadataDTO":{"autoCalcCalories":true},"summaryDTO":{"startTimeLocal":"2026-01-31T18:00:00.000","distance":0,"duration":3600}} with distance in metres and duration in seconds`,
 	},
 	{
-		Name: "activity.update", Effect: EffectChange, IDField: "activityId", Method: http.MethodPut, Path: "/activity-service/activity/{activity_id}",
+		Name: "activity.update", Effect: EffectChange, overwrites: replacesRecordedValues, IDField: "activityId", Method: http.MethodPut, Path: "/activity-service/activity/{activity_id}",
 		Description: "Change some fields of an activity. Fields left out keep their value.",
 		Body:        `an object with any of "activityName", "description", "eventTypeDTO":{"typeId":1,"typeKey":"race"}, "activityTypeDTO":{"typeId":1,"typeKey":"running","parentTypeId":17}, "metadataDTO":{"favorite":true}, "summaryDTO":{"directWorkoutFeel":75,"directWorkoutRpe":60}`,
 	},
@@ -27,12 +27,12 @@ var writes = []Endpoint{
 
 	// Workouts and the training calendar.
 	{
-		Name: "workouts.create", Effect: EffectChange, Method: http.MethodPost, Path: "/workout-service/workout",
+		Name: "workouts.create", Effect: EffectChange, IDField: "workoutId", Method: http.MethodPost, Path: "/workout-service/workout",
 		Description: "Save a workout given in Garmin's own format.",
 		Body:        `the shape workouts.get returns, without workoutId`,
 	},
 	{
-		Name: "workouts.update", Effect: EffectChange, IDField: "workoutId", Method: http.MethodPut, Path: "/workout-service/workout/{workout_id}", CurrentValueEndpoint: "workouts.get",
+		Name: "workouts.update", Effect: EffectChange, overwrites: replacesSteps, IDField: "workoutId", Method: http.MethodPut, Path: "/workout-service/workout/{workout_id}", CurrentValueEndpoint: "workouts.get",
 		Description: "Change a saved workout.",
 		Body:        `the fields to change, such as {"workoutName":"New name"}. workoutSegments replaces every step, and sportType needs both its id and its key`,
 	},
@@ -59,12 +59,12 @@ var writes = []Endpoint{
 		Body:        `[{"deviceId":123,"messageUrl":"workout-service/workout/FIT/456","messageType":"workouts","messageName":"Workout name","groupName":null,"priority":1,"fileType":"FIT","metaDataId":456}]`,
 	},
 	{
-		Name: "calendar.create_note", Effect: EffectChange, Method: http.MethodPost, Path: "/calendar-service/note",
+		Name: "calendar.create_note", Effect: EffectChange, IDField: "id", Method: http.MethodPost, Path: "/calendar-service/note",
 		Description: "Add a note to a day.",
 		Body:        `{"noteName":"Title","content":"Text","date":"2026-01-31"}`,
 	},
 	{
-		Name: "calendar.update_note", Effect: EffectChange, IDField: "id", Method: http.MethodPut, Path: "/calendar-service/note/{note_id}",
+		Name: "calendar.update_note", Effect: EffectChange, overwrites: blanksCalendarNote, IDField: "id", Method: http.MethodPut, Path: "/calendar-service/note/{note_id}",
 		Description: "Change a note.",
 		Body:        `{"noteName":"Title","content":"Text","date":"2026-01-31"}`,
 	},
@@ -73,7 +73,7 @@ var writes = []Endpoint{
 		Description: "Delete a note.",
 	},
 	{
-		Name: "calendar.create_event", Effect: EffectChange, Method: http.MethodPost, Path: "/calendar-service/event",
+		Name: "calendar.create_event", Effect: EffectChange, IDField: "id", Method: http.MethodPost, Path: "/calendar-service/event",
 		Description: "Add a race or goal event.",
 		Body:        `{"eventName":"10k race","date":"2026-01-31","eventType":"running","race":true,"location":"London","eventTimeLocal":{"startTimeHhMm":"09:30","timeZoneId":"Europe/London"},"completionTarget":{"value":10,"unit":"kilometer","unitType":"distance"},"note":"Text","eventPrivacy":{"label":"PRIVATE"}}`,
 	},
@@ -94,7 +94,7 @@ var writes = []Endpoint{
 		Body:        `{"calendarDate":"2026-01-31","timestampLocal":"2026-01-31T09:00:00.000","valueInML":250}`,
 	},
 	{
-		Name: "sleep.set_note", Effect: EffectChange, Method: http.MethodPut, Path: "/sleep-service/sleep/dailySleep/{date}/note",
+		Name: "sleep.set_note", Effect: EffectChange, overwrites: blanksSleepNote, Method: http.MethodPut, Path: "/sleep-service/sleep/dailySleep/{date}/note",
 		Description: "Write a note on a night's sleep.",
 		Body:        `{"userNote":"Text"}`,
 	},
@@ -132,7 +132,7 @@ var writes = []Endpoint{
 
 	// Goals and zones.
 	{
-		Name: "goals.create", Effect: EffectChange, Method: http.MethodPost, Path: "/goal-service/goal/goal",
+		Name: "goals.create", Effect: EffectChange, IDField: "id", Method: http.MethodPost, Path: "/goal-service/goal/goal",
 		Description: "Set an activity goal.",
 		Body:        `{"name":"Run 50 km","activityType":"running","period":"thirty_days","type":"distance_accumulation","startDate":"2026-01-31","distanceInMeters":50000,"privacy":"private"}. type is distance_accumulation, duration_accumulation with durationInSeconds, energy_accumulation with caloriesInKiloCalories, or count_accumulation with numberOfActivities. period is seven_days, thirty_days, one_month (starting on the 1st) or annual`,
 	},
@@ -166,9 +166,9 @@ var writes = []Endpoint{
 		Body:        `the fields to change, such as {"userSleep":{"sleepTime":82800}} for 23:00 in seconds after midnight`,
 	},
 	{
-		Name: "records.accept", Effect: EffectChange, Method: http.MethodPut, Path: "/personalrecord-service/personalrecord/",
+		Name: "records.accept", Effect: EffectChange, IDField: "id", Method: http.MethodPut, Path: "/personalrecord-service/personalrecord/",
 		Description: "Accept a personal record that is waiting.",
-		Body:        `one entry from records.candidates, with "id" set to null`,
+		Body:        `one entry from records.candidates, without its id`,
 	},
 	{
 		Name: "records.discard", Effect: EffectErase, Method: http.MethodDelete, Path: "/personalrecord-service/personalrecordcandidate/v2/{candidate_id}",
@@ -181,7 +181,7 @@ var writes = []Endpoint{
 
 	// Gear, courses and devices.
 	{
-		Name: "gear.create", Effect: EffectChange, Method: http.MethodPost, Path: "/gear-service/gear/v2",
+		Name: "gear.create", Effect: EffectChange, IDField: "uuid", Method: http.MethodPost, Path: "/gear-service/gear/v2",
 		Description: "Add shoes, a bike or other gear.",
 		Body:        `{"uuid":null,"gearType":"SHOES","brand":"Brand","model":"Model","name":"Name","firstUseDate":"2026-01-31","maxUsageDate":null,"maxUsageDistanceMeters":800000,"maxUsageDurationSeconds":0,"usageType":"DISTANCE","notes":"Text","associatedActivityTypes":[]}`,
 	},
@@ -215,7 +215,7 @@ var writes = []Endpoint{
 		Description: "Delete gear and its history for good. gear.set_status retires it instead.",
 	},
 	{
-		Name: "courses.create", Effect: EffectChange, Method: http.MethodPost, Path: "/course-service/course",
+		Name: "courses.create", Effect: EffectChange, IDField: "courseId", Method: http.MethodPost, Path: "/course-service/course",
 		Description: "Save a course given in Garmin's own format.",
 		Body:        `the shape courses.from_activity returns, with courseName and "rulePK":2 for private`,
 	},
