@@ -175,42 +175,44 @@ type RemoveDataScreenParams struct {
 }
 
 // RemoveDataScreen takes one data screen off a device and returns the screen it removed.
-//
-// A page with no fields and no zones is how Garmin itself stores a screen removed on the watch.
 func (c *Client) RemoveDataScreen(ctx context.Context, params RemoveDataScreenParams) (DataScreen, error) {
 	document, err := c.Get(ctx, params.DeviceID)
 	if err != nil {
 		return DataScreen{}, err
 	}
-	removed, found := findScreen(document, params.Activity, params.Page)
-	if !found {
+	removed := findScreen(document, params.Activity, params.Page)
+	if removed == nil {
 		return DataScreen{}, fmt.Errorf("device %d has no screen at %s page %d", params.DeviceID, params.Activity, params.Page)
 	}
 
+	// Garmin stores a screen removed on the watch as a page with no fields and no zones.
 	empty := DataScreen{Activity: params.Activity, Page: params.Page, Fields: []Field{}}
-	result, err := c.Set(ctx, SetParams{
+	if _, err := c.Set(ctx, SetParams{
 		DeviceID:       params.DeviceID,
 		ApplicationKey: params.ApplicationKey,
 		Values:         empty.values(),
-	})
-	if err != nil {
+	}); err != nil {
 		return DataScreen{}, fmt.Errorf("remove data screen: %w", err)
 	}
-	if _, remains := findScreen(result, params.Activity, params.Page); remains {
+	after, err := c.Get(ctx, params.DeviceID)
+	if err != nil {
+		return DataScreen{}, fmt.Errorf("check the data screen is gone: %w", err)
+	}
+	if findScreen(after, params.Activity, params.Page) != nil {
 		return DataScreen{}, fmt.Errorf("Garmin kept the screen at %s page %d", params.Activity, params.Page)
 	}
-	return removed, nil
+	return *removed, nil
 }
 
 // --- helpers ---
 
-func findScreen(document Document, activity Activity, page int) (DataScreen, bool) {
+func findScreen(document Document, activity Activity, page int) *DataScreen {
 	for _, screen := range DataScreens(document) {
 		if screen.Activity == activity && screen.Page == page {
-			return screen, true
+			return &screen
 		}
 	}
-	return DataScreen{}, false
+	return nil
 }
 
 // screenKey pulls the activity and page attributes off a data-screen value.

@@ -74,6 +74,9 @@ func decodeExercises(rsp *http.Response) ([]Exercise, error) {
 	if err := json.NewDecoder(rsp.Body).Decode(&list); err != nil {
 		return nil, err
 	}
+	if len(list.Categories) == 0 {
+		return nil, errors.New("the list is empty, so its format may have changed")
+	}
 	var exercises []Exercise
 	for category, group := range list.Categories {
 		for name, muscles := range group.Exercises {

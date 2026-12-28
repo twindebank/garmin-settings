@@ -21,6 +21,14 @@ func TestEndpoints(t *testing.T) {
 			require.False(t, seen[endpoint.Name], "%s is listed twice", endpoint.Name)
 			seen[endpoint.Name] = true
 			require.NotEmpty(t, endpoint.Description, endpoint.Name)
+			parameters := map[string]bool{}
+			for _, parameter := range endpoint.Parameters() {
+				require.False(t, parameters[parameter.Name], "%s lists %s twice", endpoint.Name, parameter.Name)
+				parameters[parameter.Name] = true
+			}
+			if endpoint.IDField != "" {
+				require.Len(t, endpoint.Parameters(), 1, endpoint.Name)
+			}
 			require.Regexp(t, `^/[a-z-]+/`, endpoint.Path, endpoint.Name)
 			require.Equal(t, endpoint.Effect == connect.EffectRead, endpoint.Method == http.MethodGet, endpoint.Name)
 			if endpoint.Method == http.MethodDelete {
@@ -31,10 +39,10 @@ func TestEndpoints(t *testing.T) {
 
 	t.Run("an endpoint that merges names a read with the same parameters", func(t *testing.T) {
 		for _, endpoint := range connect.Endpoints() {
-			if endpoint.EditsFrom == "" {
+			if endpoint.CurrentValueEndpoint == "" {
 				continue
 			}
-			source, err := connect.Find(endpoint.EditsFrom)
+			source, err := connect.Find(endpoint.CurrentValueEndpoint)
 			require.NoError(t, err, endpoint.Name)
 			require.Equal(t, connect.EffectRead, source.Effect, endpoint.Name)
 			require.Equal(t, source.Parameters(), endpoint.Parameters(), endpoint.Name)
@@ -60,21 +68,47 @@ func TestClient_Call(t *testing.T) {
 
 	t.Run("merges a change into the current object", func(t *testing.T) {
 		client, server := newClient(t, map[string]string{
-			"GET /workout-service/workout/7": `{"workoutId":7,"workoutName":"Old","sportType":{"sportTypeId":1,"sportTypeKey":"running"},"big":12345678901234567}`,
+			"GET /workout-service/workout/7": `{"workoutId":7,"workoutName":"Old","author":{"name":"A","city":"B"},"big":12345678901234567}`,
 			"PUT /workout-service/workout/7": ``,
 		})
 
 		rsp, err := client.Call(context.Background(), connect.CallParams{
 			Endpoint: "workouts.update",
 			Values:   map[string]string{"workout_id": "7"},
-			Body:     json.RawMessage(`{"workoutName":"New","sportType":{"sportTypeId":2}}`),
+			Body:     json.RawMessage(`{"workoutName":"New","author":{"city":"C"}}`),
 		})
 
 		require.NoError(t, err)
 		require.Nil(t, rsp)
 		require.Equal(t,
-			`{"big":12345678901234567,"sportType":{"sportTypeId":2,"sportTypeKey":"running"},"workoutId":7,"workoutName":"New"}`,
+			`{"author":{"city":"C","name":"A"},"big":12345678901234567,"workoutId":7,"workoutName":"New"}`,
 			server.requests[1].body)
+	})
+
+	t.Run("fills in the id of an object sent without one", func(t *testing.T) {
+		client, server := newClient(t, map[string]string{"PUT /activity-service/activity/7": ``})
+
+		_, err := client.Call(context.Background(), connect.CallParams{
+			Endpoint: "activity.update",
+			Values:   map[string]string{"activity_id": "7"},
+			Body:     json.RawMessage(`{"activityName":"New"}`),
+		})
+
+		require.NoError(t, err)
+		require.Equal(t, `{"activityId":7,"activityName":"New"}`, server.requests[0].body)
+	})
+
+	t.Run("changes nothing when Garmin has no current value", func(t *testing.T) {
+		client, server := newClient(t, map[string]string{"GET /workout-service/workout/7": `null`})
+
+		_, err := client.Call(context.Background(), connect.CallParams{
+			Endpoint: "workouts.update",
+			Values:   map[string]string{"workout_id": "7"},
+			Body:     json.RawMessage(`{"workoutName":"New"}`),
+		})
+
+		require.EqualError(t, err, "merge the changes for workouts.update: Garmin has no current value to change")
+		require.Len(t, server.requests, 1)
 	})
 
 	tests := []struct {
@@ -86,6 +120,8 @@ func TestClient_Call(t *testing.T) {
 		{"a body on a read", connect.CallParams{Endpoint: "badges.earned", Body: json.RawMessage(`{}`)}, "badges.earned takes no body"},
 		{"a change with no body", connect.CallParams{Endpoint: "courses.favorite"}, `courses.favorite needs a body: {"courseId":123}`},
 		{"a body that is not JSON", connect.CallParams{Endpoint: "courses.favorite", Body: json.RawMessage(`{`)}, "the body for courses.favorite is not valid JSON"},
+		{"an id that is a word", connect.CallParams{Endpoint: "workouts.get", Values: map[string]string{"workout_id": "types"}}, `workouts.get: workout_id must be a number, got "types"`},
+		{"a body for another object", connect.CallParams{Endpoint: "workouts.update", Values: map[string]string{"workout_id": "7"}, Body: json.RawMessage(`{"workoutId":8}`)}, "the body's workoutId is 8, but workout_id is 7"},
 	}
 	for _, test := range tests {
 		t.Run("sends nothing for "+test.name, func(t *testing.T) {

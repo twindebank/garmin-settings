@@ -21,6 +21,14 @@ func TestClient_Download(t *testing.T) {
 		require.Equal(t, "recording", string(content))
 	})
 
+	t.Run("refuses an activity that was imported from another format", func(t *testing.T) {
+		client, _ := newClient(t, map[string]string{"GET /download-service/files/activity/5": zipOf(t, "5.gpx", "<gpx/>")})
+
+		_, err := client.Download(context.Background(), connect.DownloadParams{Kind: connect.FileActivity, ID: 5, Format: connect.FormatFIT})
+
+		require.EqualError(t, err, "the activity has no FIT recording, only: 5.gpx")
+	})
+
 	t.Run("returns other formats as they are", func(t *testing.T) {
 		client, _ := newClient(t, map[string]string{"GET /course-service/course/gpx/5": "<gpx/>"})
 

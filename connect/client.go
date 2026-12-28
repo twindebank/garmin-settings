@@ -68,27 +68,30 @@ func (c *Client) Call(ctx context.Context, params CallParams) (json.RawMessage, 
 	}
 
 	// The route is checked before any request, so a bad value never costs a read of the current object.
-	target, err := c.resolve(ctx, resolveParams{Endpoint: endpoint, Values: params.Values})
+	route, err := c.resolve(ctx, resolveParams{Endpoint: endpoint, Values: params.Values})
 	if err != nil {
 		return nil, err
 	}
 
-	body := params.Body
-	if endpoint.EditsFrom != "" {
-		current, err := c.Call(ctx, CallParams{Endpoint: endpoint.EditsFrom, Values: params.Values})
+	body, err := endpoint.checkBodyID(params)
+	if err != nil {
+		return nil, err
+	}
+	if endpoint.CurrentValueEndpoint != "" {
+		current, err := c.Call(ctx, CallParams{Endpoint: endpoint.CurrentValueEndpoint, Values: params.Values})
 		if err != nil {
 			return nil, fmt.Errorf("read the current values: %w", err)
 		}
 		if len(current) == 0 {
-			return nil, fmt.Errorf("%s returned nothing to change", endpoint.EditsFrom)
+			return nil, fmt.Errorf("%s returned nothing to change", endpoint.CurrentValueEndpoint)
 		}
-		body, err = mergeJSON(current, params.Body)
+		body, err = mergeJSON(mergeJSONParams{Current: current, Changes: body})
 		if err != nil {
 			return nil, fmt.Errorf("merge the changes for %s: %w", endpoint.Name, err)
 		}
 	}
 
-	req := garmin.Request{Method: endpoint.Method, Path: target.Path, Query: target.Query}
+	req := garmin.Request{Method: endpoint.Method, Path: route.Path, Query: route.Query}
 	if len(body) > 0 {
 		req.Body = body
 	}
@@ -109,15 +112,15 @@ type resolveParams struct {
 	Values   map[string]string
 }
 
-func (c *Client) resolve(ctx context.Context, params resolveParams) (Target, error) {
+func (c *Client) resolve(ctx context.Context, params resolveParams) (Route, error) {
 	if err := params.Endpoint.check(params.Values); err != nil {
-		return Target{}, err
+		return Route{}, err
 	}
 	var displayName string
 	if strings.Contains(params.Endpoint.Path, "{"+displayNameParameter+"}") {
 		name, err := c.readDisplayName(ctx)
 		if err != nil {
-			return Target{}, err
+			return Route{}, err
 		}
 		displayName = name
 	}
@@ -144,18 +147,51 @@ func (c *Client) readDisplayName(ctx context.Context) (string, error) {
 	return c.displayName, nil
 }
 
-// mergeJSON lays changes over current. Objects merge field by field, and any other value replaces the old one.
-func mergeJSON(current, changes json.RawMessage) (json.RawMessage, error) {
+// checkBodyID returns the body with its id filled in. An id that differs from the path's would change another object.
+func (e Endpoint) checkBodyID(params CallParams) (json.RawMessage, error) {
+	if e.IDField == "" {
+		return params.Body, nil
+	}
+	parameter := e.Parameters()[0].Name
+	id := params.Values[parameter]
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(params.Body, &fields); err != nil || fields == nil {
+		return nil, fmt.Errorf("the body for %s must be a JSON object", e.Name)
+	}
+	if given, ok := fields[e.IDField]; ok {
+		if strings.Trim(string(given), `"`) != id {
+			return nil, fmt.Errorf("the body's %s is %s, but %s is %s", e.IDField, given, parameter, id)
+		}
+		return params.Body, nil
+	}
+	if e.CurrentValueEndpoint != "" {
+		// The current object already holds its id.
+		return params.Body, nil
+	}
+	fields[e.IDField] = json.RawMessage(id)
+	return json.Marshal(fields)
+}
+
+type mergeJSONParams struct {
+	Current json.RawMessage
+	Changes json.RawMessage
+}
+
+// mergeJSON lays the changes over the current value. Objects merge field by field, and any other value is replaced.
+func mergeJSON(params mergeJSONParams) (json.RawMessage, error) {
 	var currentFields, changedFields map[string]json.RawMessage
-	if err := json.Unmarshal(changes, &changedFields); err != nil {
+	if err := json.Unmarshal(params.Changes, &changedFields); err != nil {
 		return nil, fmt.Errorf("the changes must be a JSON object: %w", err)
 	}
-	if err := json.Unmarshal(current, &currentFields); err != nil {
+	if err := json.Unmarshal(params.Current, &currentFields); err != nil {
 		return nil, fmt.Errorf("the current value is not a JSON object: %w", err)
+	}
+	if currentFields == nil {
+		return nil, errors.New("Garmin has no current value to change")
 	}
 	for name, changed := range changedFields {
 		if isObject(changed) && isObject(currentFields[name]) {
-			merged, err := mergeJSON(currentFields[name], changed)
+			merged, err := mergeJSON(mergeJSONParams{Current: currentFields[name], Changes: changed})
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}

@@ -27,6 +27,14 @@ func TestReadExercises(t *testing.T) {
 		}, exercises)
 	})
 
+	t.Run("reports a list it cannot read", func(t *testing.T) {
+		httpClient := &http.Client{Transport: cannedReply{status: http.StatusOK, body: `{"groups":{}}`}}
+
+		_, err := connect.ReadExercises(context.Background(), httpClient)
+
+		require.EqualError(t, err, "read Garmin's exercises: the list is empty, so its format may have changed")
+	})
+
 	t.Run("reports a failed fetch", func(t *testing.T) {
 		httpClient := &http.Client{Transport: cannedReply{status: http.StatusBadGateway}}
 

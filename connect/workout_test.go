@@ -99,6 +99,9 @@ func TestClient_CreateWorkout(t *testing.T) {
 		{"steps outside a repeat", connect.Step{Kind: connect.StepInterval, Times: 2}, "step 1: only a repeat takes times and steps"},
 		{"a repeat in a repeat", connect.Step{Kind: connect.StepRepeat, Times: 2, Steps: []connect.Step{{Kind: connect.StepRepeat, Times: 2}}}, "step 1: step 1: a repeat cannot sit inside another repeat"},
 		{"a repeat that never runs", connect.Step{Kind: connect.StepRepeat}, "step 1: times must be between 1 and 99, got 0"},
+		{"a repeat with a length", connect.Step{Kind: connect.StepRepeat, Times: 2, Seconds: 60, Steps: []connect.Step{{Kind: connect.StepRest}}}, "step 1: a repeat takes only times and steps; put lengths, targets and notes on the steps inside it"},
+		{"a negative weight", connect.Step{Kind: connect.StepInterval, WeightKG: -1}, "step 1: weight_kg cannot be negative"},
+		{"every bad step of a repeat", connect.Step{Kind: connect.StepRepeat, Times: 2, Steps: []connect.Step{{Kind: "a"}, {Kind: "b"}}}, "step 1: step 1: unknown kind \"a\"\nstep 2: unknown kind \"b\""},
 	}
 	for _, test := range tests {
 		t.Run("sends nothing for "+test.name, func(t *testing.T) {

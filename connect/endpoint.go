@@ -17,7 +17,7 @@ const (
 	EffectRead   Effect = "read"
 	EffectChange Effect = "change"
 
-	// EffectErase removes something Garmin cannot give back, such as a recorded activity.
+	// EffectErase deletes or overwrites something Garmin keeps no copy of, such as an activity or a saved workout.
 	EffectErase Effect = "erase"
 )
 
@@ -37,9 +37,12 @@ type Endpoint struct {
 	// Body describes the JSON body, for an endpoint that takes one.
 	Body string
 
-	// EditsFrom names the read whose response this endpoint takes back whole. Call merges the caller's fields into it,
+	// CurrentValueEndpoint reads the object this endpoint takes back whole. Call merges the caller's fields into it,
 	// since Garmin clears whatever a partial object leaves out.
-	EditsFrom EndpointName
+	CurrentValueEndpoint EndpointName
+
+	// IDField is the body field that repeats the id in the path, on endpoints that have one.
+	IDField string
 }
 
 // Parameter is one value an endpoint's path or query takes.
@@ -52,11 +55,17 @@ type Parameter struct {
 // displayNameParameter is filled in by the client: Garmin addresses the account by it on many routes.
 const displayNameParameter = "display_name"
 
+// gearIDParameter is the only id that is not a number.
+const gearIDParameter = "gear_id"
+
 var (
 	parameterPattern = regexp.MustCompile(`\{([a-z0-9_]+)(\?|=[^}]*)?\}`)
 
-	// Garmin's ids, dates and sport keys all fit this, and nothing in it can lead to another route.
+	// Garmin's dates, sport keys and gear ids all fit this, and it cannot add a path segment.
 	pathValuePattern = regexp.MustCompile(`^[A-Za-z0-9_:-]+$`)
+
+	// A word in place of a numeric id can reach another route, such as workout/types.
+	numericIDPattern = regexp.MustCompile(`^[0-9]+$`)
 
 	dateParameters = []string{"date", "start", "end"}
 )
@@ -65,15 +74,16 @@ var (
 func (e Endpoint) Parameters() []Parameter {
 	var parameters []Parameter
 	for _, match := range parameterPattern.FindAllStringSubmatch(e.Path+"?"+e.Query, -1) {
-		if match[1] != displayNameParameter {
-			parameters = append(parameters, parseParameter(match))
+		parameter := parseParameter(match)
+		if parameter.Name != displayNameParameter && !slices.Contains(parameters, parameter) {
+			parameters = append(parameters, parameter)
 		}
 	}
 	return parameters
 }
 
-// Target is an endpoint's route with its parameters filled in.
-type Target struct {
+// Route is an endpoint's path and query with the parameters filled in.
+type Route struct {
 	Path  string
 	Query url.Values
 }
@@ -85,9 +95,12 @@ type ResolveParams struct {
 }
 
 // Resolve fills in the route. It reports every missing, unknown and badly formed value at once.
-func (e Endpoint) Resolve(params ResolveParams) (Target, error) {
+func (e Endpoint) Resolve(params ResolveParams) (Route, error) {
 	if err := e.check(params.Values); err != nil {
-		return Target{}, err
+		return Route{}, err
+	}
+	if params.DisplayName == "" && strings.Contains(e.Path, "{"+displayNameParameter+"}") {
+		return Route{}, fmt.Errorf("%s needs the account's display name", e.Name)
 	}
 
 	path := parameterPattern.ReplaceAllStringFunc(e.Path, func(placeholder string) string {
@@ -108,7 +121,7 @@ func (e Endpoint) Resolve(params ResolveParams) (Target, error) {
 			query.Add(key, value)
 		}
 	}
-	return Target{Path: path, Query: query}, nil
+	return Route{Path: path, Query: query}, nil
 }
 
 // --- helpers ---
@@ -130,7 +143,11 @@ func (e Endpoint) check(values map[string]string) error {
 				problems = append(problems, fmt.Errorf("%s must be a date such as 2026-01-31, got %q", parameter.Name, value))
 			}
 		}
-		if strings.Contains(e.Path, "{"+parameter.Name) && !pathValuePattern.MatchString(value) {
+		isNumericID := strings.HasSuffix(parameter.Name, "_id") && parameter.Name != gearIDParameter
+		switch {
+		case isNumericID && !numericIDPattern.MatchString(value):
+			problems = append(problems, fmt.Errorf("%s must be a number, got %q", parameter.Name, value))
+		case strings.Contains(e.Path, "{"+parameter.Name) && !pathValuePattern.MatchString(value):
 			problems = append(problems, fmt.Errorf("%s cannot be %q", parameter.Name, value))
 		}
 	}

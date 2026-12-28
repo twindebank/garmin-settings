@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -100,7 +101,7 @@ type Step struct {
 
 	Notes string `json:"notes,omitempty"`
 
-	// Times and Steps are for a repeat, and nothing else is.
+	// Times and Steps are the only fields a repeat has besides its kind.
 	Times int    `json:"times,omitempty"`
 	Steps []Step `json:"steps,omitempty"`
 }
@@ -170,19 +171,20 @@ type stepTarget struct {
 }
 
 func workoutBody(workout Workout) (map[string]any, error) {
+	var problems []error
 	sportID, ok := workoutSportIDs[workout.Sport]
 	if !ok {
-		return nil, fmt.Errorf("Garmin workouts have no sport %q", workout.Sport)
+		problems = append(problems, fmt.Errorf("Garmin workouts have no sport %q", workout.Sport))
 	}
 	if workout.Name == "" {
-		return nil, errors.New("a workout needs a name")
+		problems = append(problems, errors.New("a workout needs a name"))
 	}
 	if len(workout.Steps) == 0 {
-		return nil, errors.New("a workout needs at least one step")
+		problems = append(problems, errors.New("a workout needs at least one step"))
 	}
 	builder := stepBuilder{}
 	steps, err := builder.build(workout.Steps, nil)
-	if err != nil {
+	if err := errors.Join(append(problems, err)...); err != nil {
 		return nil, err
 	}
 	sport := map[string]any{"sportTypeId": sportID, "sportTypeKey": workout.Sport}
@@ -202,13 +204,18 @@ type stepBuilder struct {
 
 func (b *stepBuilder) build(steps []Step, repeatID *int) ([]any, error) {
 	var built []any
+	var problems []error
 	for i, step := range steps {
 		b.order++
 		body, err := b.buildOne(step, repeatID)
 		if err != nil {
-			return nil, fmt.Errorf("step %d: %w", i+1, err)
+			problems = append(problems, fmt.Errorf("step %d: %w", i+1, err))
+			continue
 		}
 		built = append(built, body)
+	}
+	if len(problems) > 0 {
+		return nil, errors.Join(problems...)
 	}
 	return built, nil
 }
@@ -233,6 +240,11 @@ func (b *stepBuilder) buildOne(step Step, repeatID *int) (map[string]any, error)
 		if len(step.Steps) == 0 {
 			return nil, errors.New("a repeat needs steps")
 		}
+		others := step
+		others.Kind, others.Times, others.Steps = "", 0, nil
+		if !reflect.DeepEqual(others, Step{}) {
+			return nil, errors.New("a repeat takes only times and steps; put lengths, targets and notes on the steps inside it")
+		}
 		b.repeats++
 		id := b.repeats
 		steps, err := b.build(step.Steps, &id)
@@ -251,7 +263,7 @@ func (b *stepBuilder) buildOne(step Step, repeatID *int) (map[string]any, error)
 		return nil, errors.New("only a repeat takes times and steps")
 	}
 
-	end, err := endOf(step)
+	length, err := lengthOf(step)
 	if err != nil {
 		return nil, err
 	}
@@ -261,8 +273,8 @@ func (b *stepBuilder) buildOne(step Step, repeatID *int) (map[string]any, error)
 	}
 	body["type"] = "ExecutableStepDTO"
 	body["description"] = step.Notes
-	body["endCondition"] = end.condition
-	body["endConditionValue"] = end.value
+	body["endCondition"] = length.condition
+	body["endConditionValue"] = length.value
 	body["targetType"] = target.kind
 	if target.zone > 0 {
 		body["zoneNumber"] = target.zone
@@ -277,6 +289,9 @@ func (b *stepBuilder) buildOne(step Step, repeatID *int) (map[string]any, error)
 	} else if step.Exercise != "" {
 		return nil, errors.New("an exercise needs its category")
 	}
+	if step.WeightKG < 0 {
+		return nil, errors.New("weight_kg cannot be negative")
+	}
 	if step.WeightKG > 0 {
 		body["weightValue"] = step.WeightKG
 		body["weightUnit"] = map[string]any{"unitId": 8, "unitKey": "kilogram", "factor": 1000}
@@ -284,14 +299,14 @@ func (b *stepBuilder) buildOne(step Step, repeatID *int) (map[string]any, error)
 	return body, nil
 }
 
-type stepEnd struct {
+type stepLength struct {
 	condition endCondition
 
 	// value is unset for the lap button.
 	value *float64
 }
 
-func endOf(step Step) (stepEnd, error) {
+func lengthOf(step Step) (stepLength, error) {
 	lengths := []struct {
 		condition endCondition
 		value     float64
@@ -301,20 +316,20 @@ func endOf(step Step) (stepEnd, error) {
 		{endCalories, float64(step.Calories)},
 		{endReps, float64(step.Reps)},
 	}
-	end := stepEnd{condition: endLapButton}
+	chosen := stepLength{condition: endLapButton}
 	for _, length := range lengths {
 		if length.value < 0 {
-			return stepEnd{}, fmt.Errorf("%s cannot be negative", length.condition.Key)
+			return stepLength{}, fmt.Errorf("%s cannot be negative", length.condition.Key)
 		}
 		if length.value == 0 {
 			continue
 		}
-		if end.value != nil {
-			return stepEnd{}, errors.New("give one of seconds, metres, calories or reps")
+		if chosen.value != nil {
+			return stepLength{}, errors.New("give one of seconds, metres, calories or reps")
 		}
-		end = stepEnd{condition: length.condition, value: &length.value}
+		chosen = stepLength{condition: length.condition, value: &length.value}
 	}
-	return end, nil
+	return chosen, nil
 }
 
 type targetValues struct {

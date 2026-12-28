@@ -5,161 +5,579 @@ import "net/http"
 // reads are the endpoints that change nothing.
 var reads = []Endpoint{
 	// Activities.
-	read("activities.list", "/activitylist-service/activities/search/activities",
-		"start={offset=0}&limit={limit=20}&activityType={activity_type?}&startDate={start?}&endDate={end?}&search={search?}&minDistance={min_distance_m?}&maxDistance={max_distance_m?}&minDuration={min_duration_s?}&maxDuration={max_duration_s?}&minElevation={min_elevation_m?}&maxElevation={max_elevation_m?}&eventType={event_type?}&favorite={favorite?}&sortBy={sort_by?}&sortOrder={sort_order?}",
-		"Recorded activities, newest first, with filters. activity_type is a key such as running, cycling or strength_training. favorite=1 keeps favourites. sort_order is asc or desc."),
-	read("activities.count", "/activitylist-service/activities/count", "", "How many activities the account has."),
-	read("activities.fastest_splits", "/activitylist-service/activities/fastest-splits",
-		"numberOfBests={count=10}&startDate={start}&endDate={end}&activityType={activity_type=running}",
-		"The fastest splits at standard distances between two dates."),
-	read("activities.favorites", "/activitylist-service/activities/favorite/{display_name}", "limit={limit=20}", "Favourite activities."),
-	read("activities.types", "/activity-service/activity/activityTypes", "", "Every activity type with its typeId, typeKey and parentTypeId."),
-	read("activities.event_types", "/activity-service/activity/eventTypes", "", "Every event type an activity can have, such as race or training."),
-	read("activities.totals", "/fitnessstats-service/activity",
-		"startDate={start}&endDate={end}&aggregation={aggregation=lifetime}&groupByParentActivityType={group_by_type=true}&metric={metric=distance}",
-		"Totals between two dates. aggregation is lifetime, daily, weekly, monthly or yearly. metric is one name from activities.totals_metrics. Distance and elevation come back in centimetres, durations in milliseconds."),
-	read("activities.totals_metrics", "/fitnessstats-service/activity/availableMetrics", "startDate={start}&endDate={end}&activityType={activity_type?}", "Which metrics activities.totals can return."),
-	read("activities.training_load", "/fitnessstats-service/activity/all", "startDate={start}&endDate={end}&metric=activityTrainingLoad&metric=duration&metric=distance", "Training load, duration and distance of each activity between two dates."),
+	{
+		Name: "activities.list", Effect: EffectRead, Method: http.MethodGet, Path: "/activitylist-service/activities/search/activities",
+		Query:       "start={offset=0}&limit={limit=20}&activityType={activity_type?}&startDate={start?}&endDate={end?}&search={search?}&minDistance={min_distance_m?}&maxDistance={max_distance_m?}&minDuration={min_duration_s?}&maxDuration={max_duration_s?}&minElevation={min_elevation_m?}&maxElevation={max_elevation_m?}&eventType={event_type?}&favorite={favorite?}&sortBy={sort_by?}&sortOrder={sort_order?}",
+		Description: "Recorded activities, newest first, with filters. activity_type is a key such as running, cycling or strength_training. favorite=1 keeps favourites. sort_order is asc or desc.",
+	},
+	{
+		Name: "activities.count", Effect: EffectRead, Method: http.MethodGet, Path: "/activitylist-service/activities/count",
+		Description: "How many activities the account has.",
+	},
+	{
+		Name: "activities.fastest_splits", Effect: EffectRead, Method: http.MethodGet, Path: "/activitylist-service/activities/fastest-splits",
+		Query:       "numberOfBests={count=10}&startDate={start}&endDate={end}&activityType={activity_type=running}",
+		Description: "The fastest splits at standard distances between two dates.",
+	},
+	{
+		Name: "activities.favorites", Effect: EffectRead, Method: http.MethodGet, Path: "/activitylist-service/activities/favorite/{display_name}",
+		Query:       "limit={limit=20}",
+		Description: "Favourite activities.",
+	},
+	{
+		Name: "activities.types", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/activityTypes",
+		Description: "Every activity type with its typeId, typeKey and parentTypeId.",
+	},
+	{
+		Name: "activities.event_types", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/eventTypes",
+		Description: "Every event type an activity can have, such as race or training.",
+	},
+	{
+		Name: "activities.totals", Effect: EffectRead, Method: http.MethodGet, Path: "/fitnessstats-service/activity",
+		Query:       "startDate={start}&endDate={end}&aggregation={aggregation=lifetime}&groupByParentActivityType={group_by_type=true}&metric={metric=distance}",
+		Description: "Totals between two dates. aggregation is lifetime, daily, weekly, monthly or yearly. metric is one name from activities.totals_metrics. Distance and elevation come back in centimetres, durations in milliseconds.",
+	},
+	{
+		Name: "activities.totals_metrics", Effect: EffectRead, Method: http.MethodGet, Path: "/fitnessstats-service/activity/availableMetrics",
+		Query:       "startDate={start}&endDate={end}&activityType={activity_type?}",
+		Description: "Which metrics activities.totals can return.",
+	},
+	{
+		Name: "activities.training_load", Effect: EffectRead, Method: http.MethodGet, Path: "/fitnessstats-service/activity/all",
+		Query:       "startDate={start}&endDate={end}&metric=activityTrainingLoad&metric=duration&metric=distance",
+		Description: "Training load, duration and distance of each activity between two dates.",
+	},
 
 	// One activity.
-	read("activity.get", "/activity-service/activity/{activity_id}", "", "One activity's summary, metadata, type and event."),
-	read("activity.series", "/activity-service/activity/{activity_id}/details", "maxChartSize={points=2000}&maxPolylineSize={map_points=0}", "The recorded series: heart rate, pace, power, cadence, elevation and so on, sampled down to a number of points."),
-	read("activity.laps", "/activity-service/activity/{activity_id}/laps", "", "Laps."),
-	read("activity.splits", "/activity-service/activity/{activity_id}/splits", "", "Splits, with pace, heart rate, power and running dynamics for each."),
-	read("activity.typed_splits", "/activity-service/activity/{activity_id}/typedsplits", "", "Splits by kind, such as intervals, climbs, run and walk segments."),
-	read("activity.split_summaries", "/activity-service/activity/{activity_id}/split_summaries", "", "Totals for each kind of split."),
-	read("activity.heart_rate_zones", "/activity-service/activity/{activity_id}/hrTimeInZones", "", "Seconds in each heart rate zone."),
-	read("activity.power_zones", "/activity-service/activity/{activity_id}/powerTimeInZones", "", "Seconds in each power zone."),
-	read("activity.weather", "/activity-service/activity/{activity_id}/weather", "", "Weather at the start. Temperatures are in Fahrenheit."),
-	read("activity.exercise_sets", "/activity-service/activity/{activity_id}/exerciseSets", "", "Sets, reps and weights of a strength activity. Weights are in grams."),
-	read("activity.workouts", "/activity-service/activity/{activity_id}/workouts", "", "The structured workouts an activity followed."),
-	read("activity.workout_steps", "/activity-service/activity/{activity_id}/stepdetails", "", "How each step of a structured workout went."),
-	read("activity.gear", "/gear-service/activity/v2/{activity_id}", "", "Gear used in an activity."),
-	read("activity.records", "/personalrecord-service/personalrecord/prByActivityId/{activity_id}", "", "Personal records an activity set."),
-	read("activity.swim", "/activity-service/activity/{activity_id}/swimDetails", "maxChartSize={points=2000}&maxPolylineSize={map_points=0}", "Lengths and strokes of a pool swim."),
-	read("activity.power_curve", "/activity-service/activity/{activity_id}/powerCurve", "", "Best power for each duration."),
-	read("activity.track", "/activity-service/activity/{activity_id}/polyline/full-resolution", "", "Every recorded point, as time, latitude and longitude."),
+	{
+		Name: "activity.get", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}",
+		Description: "One activity's summary, metadata, type and event.",
+	},
+	{
+		Name: "activity.series", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/details",
+		Query:       "maxChartSize={points=2000}&maxPolylineSize={map_points=0}",
+		Description: "The recorded series: heart rate, pace, power, cadence, elevation and so on, sampled down to a number of points.",
+	},
+	{
+		Name: "activity.laps", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/laps",
+		Description: "Laps.",
+	},
+	{
+		Name: "activity.splits", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/splits",
+		Description: "Splits, with pace, heart rate, power and running dynamics for each.",
+	},
+	{
+		Name: "activity.typed_splits", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/typedsplits",
+		Description: "Splits by kind, such as intervals, climbs, run and walk segments.",
+	},
+	{
+		Name: "activity.split_summaries", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/split_summaries",
+		Description: "Totals for each kind of split.",
+	},
+	{
+		Name: "activity.heart_rate_zones", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/hrTimeInZones",
+		Description: "Seconds in each heart rate zone.",
+	},
+	{
+		Name: "activity.power_zones", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/powerTimeInZones",
+		Description: "Seconds in each power zone.",
+	},
+	{
+		Name: "activity.weather", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/weather",
+		Description: "Weather at the start. Temperatures are in Fahrenheit.",
+	},
+	{
+		Name: "activity.exercise_sets", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/exerciseSets",
+		Description: "Sets, reps and weights of a strength activity. Weights are in grams.",
+	},
+	{
+		Name: "activity.workouts", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/workouts",
+		Description: "The structured workouts an activity followed.",
+	},
+	{
+		Name: "activity.workout_steps", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/stepdetails",
+		Description: "How each step of a structured workout went.",
+	},
+	{
+		Name: "activity.gear", Effect: EffectRead, Method: http.MethodGet, Path: "/gear-service/activity/v2/{activity_id}",
+		Description: "Gear used in an activity.",
+	},
+	{
+		Name: "activity.records", Effect: EffectRead, Method: http.MethodGet, Path: "/personalrecord-service/personalrecord/prByActivityId/{activity_id}",
+		Description: "Personal records an activity set.",
+	},
+	{
+		Name: "activity.swim", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/swimDetails",
+		Query:       "maxChartSize={points=2000}&maxPolylineSize={map_points=0}",
+		Description: "Lengths and strokes of a pool swim.",
+	},
+	{
+		Name: "activity.power_curve", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/powerCurve",
+		Description: "Best power for each duration.",
+	},
+	{
+		Name: "activity.track", Effect: EffectRead, Method: http.MethodGet, Path: "/activity-service/activity/{activity_id}/polyline/full-resolution",
+		Description: "Every recorded point, as time, latitude and longitude.",
+	},
 
 	// Workouts and the training calendar.
-	read("workouts.list", "/workout-service/workouts", "start={offset=0}&limit={limit=50}&orderBy={order_by=UPDATE_DATE}&orderSeq={order=DESC}&sportTypeKey={sport?}&myWorkoutsOnly=true", "Saved workouts."),
-	read("workouts.get", "/workout-service/workout/{workout_id}", "", "One saved workout with its steps."),
-	read("workouts.types", "/workout-service/workout/types", "", "The ids of workout sports, step types, end conditions and targets."),
-	read("workouts.scheduled", "/workout-service/schedule/workoutScheduleByPeriod", "startDate={start}&endDate={end}", "Workouts scheduled between two dates. The schedule id is what workouts.unschedule needs. Adaptive plan sessions are in calendar.month."),
-	read("workouts.strength_benchmarks", "/workout-service/benchmarks", "", "Saved one-rep maximums."),
-	read("plans.list", "/trainingplan-service/trainingplan/plans", "limit={limit=20}&status={status?}", "Training plans on the account."),
-	read("plans.get", "/trainingplan-service/trainingplan/phased/{plan_id}", "", "One training plan with fixed phases."),
-	read("plans.get_adaptive", "/trainingplan-service/trainingplan/fbt-adaptive/{plan_id}", "", "One adaptive training plan, such as a Garmin Run Coach plan."),
-	read("plans.tasks", "/trainingplan-service/trainingplan/tasks/{plan_id}", "localeKey=en", "The workouts of a training plan."),
-	read("calendar.month", "/calendar-service/year/{year}/month/{month_from_zero}", "", "Everything on one month's calendar: activities, scheduled workouts, plan sessions, races, notes and weigh-ins. Months count from zero, so January is 0 and December is 11."),
-	read("calendar.year", "/calendar-service/year/{year}", "", "Which days of a year have something on them."),
-	read("calendar.events", "/calendar-service/events", "startDate={start}&endDate={end}", "Races and goal events between two dates."),
-	read("calendar.upcoming", "/calendar-service/events/upcoming", "numDaysForward={days=180}&limit={limit=20}", "Races and goal events coming up."),
-	read("calendar.event", "/calendar-service/event/{event_id}", "", "One race or goal event in full."),
-	read("calendar.primary_event", "/calendar-service/event/primary", "", "The main race training is aimed at."),
+	{
+		Name: "workouts.list", Effect: EffectRead, Method: http.MethodGet, Path: "/workout-service/workouts",
+		Query:       "start={offset=0}&limit={limit=50}&orderBy={order_by=UPDATE_DATE}&orderSeq={order=DESC}&sportTypeKey={sport?}&myWorkoutsOnly=true",
+		Description: "Saved workouts.",
+	},
+	{
+		Name: "workouts.get", Effect: EffectRead, Method: http.MethodGet, Path: "/workout-service/workout/{workout_id}",
+		Description: "One saved workout with its steps.",
+	},
+	{
+		Name: "workouts.types", Effect: EffectRead, Method: http.MethodGet, Path: "/workout-service/workout/types",
+		Description: "The ids of workout sports, step types, end conditions and targets.",
+	},
+	{
+		Name: "workouts.scheduled", Effect: EffectRead, Method: http.MethodGet, Path: "/workout-service/schedule/workoutScheduleByPeriod",
+		Query:       "startDate={start}&endDate={end}",
+		Description: "Workouts scheduled between two dates. The schedule id is what workouts.unschedule needs. Adaptive plan sessions are in calendar.month.",
+	},
+	{
+		Name: "workouts.strength_benchmarks", Effect: EffectRead, Method: http.MethodGet, Path: "/workout-service/benchmarks",
+		Description: "Saved one-rep maximums.",
+	},
+	{
+		Name: "plans.list", Effect: EffectRead, Method: http.MethodGet, Path: "/trainingplan-service/trainingplan/plans",
+		Query:       "limit={limit=20}&status={status?}",
+		Description: "Training plans on the account.",
+	},
+	{
+		Name: "plans.get", Effect: EffectRead, Method: http.MethodGet, Path: "/trainingplan-service/trainingplan/phased/{plan_id}",
+		Description: "One training plan with fixed phases.",
+	},
+	{
+		Name: "plans.get_adaptive", Effect: EffectRead, Method: http.MethodGet, Path: "/trainingplan-service/trainingplan/fbt-adaptive/{plan_id}",
+		Description: "One adaptive training plan, such as a Garmin Run Coach plan.",
+	},
+	{
+		Name: "plans.tasks", Effect: EffectRead, Method: http.MethodGet, Path: "/trainingplan-service/trainingplan/tasks/{plan_id}",
+		Query:       "localeKey=en",
+		Description: "The workouts of a training plan.",
+	},
+	{
+		Name: "calendar.month", Effect: EffectRead, Method: http.MethodGet, Path: "/calendar-service/year/{year}/month/{month_from_zero}",
+		Description: "Everything on one month's calendar: activities, scheduled workouts, plan sessions, races, notes and weigh-ins. Months count from zero, so January is 0 and December is 11.",
+	},
+	{
+		Name: "calendar.year", Effect: EffectRead, Method: http.MethodGet, Path: "/calendar-service/year/{year}",
+		Description: "Which days of a year have something on them.",
+	},
+	{
+		Name: "calendar.events", Effect: EffectRead, Method: http.MethodGet, Path: "/calendar-service/events",
+		Query:       "startDate={start}&endDate={end}",
+		Description: "Races and goal events between two dates.",
+	},
+	{
+		Name: "calendar.upcoming", Effect: EffectRead, Method: http.MethodGet, Path: "/calendar-service/events/upcoming",
+		Query:       "numDaysForward={days=180}&limit={limit=20}",
+		Description: "Races and goal events coming up.",
+	},
+	{
+		Name: "calendar.event", Effect: EffectRead, Method: http.MethodGet, Path: "/calendar-service/event/{event_id}",
+		Description: "One race or goal event in full.",
+	},
+	{
+		Name: "calendar.primary_event", Effect: EffectRead, Method: http.MethodGet, Path: "/calendar-service/event/primary",
+		Description: "The main race training is aimed at.",
+	},
 
 	// Sleep and recovery.
-	read("sleep.day", "/sleep-service/sleep/dailySleepData", "date={date}", "One night: stages, scores, naps, breathing, body battery change and overnight HRV."),
-	read("sleep.range", "/sleep-service/stats/sleep/daily/{start}/{end}", "", "Sleep for each day, at most 28 days."),
-	read("sleep.weekly", "/sleep-service/stats/sleep/weekly/{end}/{weeks=12}", "", "Average sleep for each week up to a date."),
-	read("sleep.scores", "/sleep-service/stats/daily/sleep/score/{start}/{end}", "", "Sleep scores for each day, at most 85 days."),
-	read("sleep.naps", "/sleep-service/sleep/naps/{date}", "includeOverlaps=true", "Naps on one day."),
-	read("hrv.day", "/hrv-service/hrv/{date}", "", "One night's HRV with its readings, status and baseline."),
-	read("hrv.range", "/hrv-service/hrv/daily/{start}/{end}", "", "HRV status and averages for each night."),
-	read("body_battery.range", "/wellness-service/wellness/bodyBattery/reports/daily", "startDate={start}&endDate={end}", "Body battery charged, drained and its curve, for each day."),
-	read("body_battery.events", "/wellness-service/wellness/bodyBattery/events/{date}", "", "What charged and drained body battery on one day."),
-	read("stress.day", "/wellness-service/wellness/dailyStress/{date}", "", "One day's stress and body battery readings."),
-	read("stress.range", "/usersummary-service/stats/stress/daily/{start}/{end}", "", "Average stress for each day, at most 28 days."),
-	read("readiness.day", "/metrics-service/metrics/trainingreadiness/{date}", "", "Training readiness and the factors behind it."),
-	read("readiness.range", "/metrics-service/metrics/trainingreadiness/{start}/{end}", "", "Training readiness between two dates. A day can have several entries."),
-	read("health_status.day", "/healthstatus-service/healthstatus/summary/{date}", "", "Health Status: whether overnight heart rate, HRV, breathing, skin temperature and blood oxygen are in the usual range."),
-	read("health_status.range", "/healthstatus-service/healthstatus/summary/{start}/{end}", "", "Health Status for each day."),
+	{
+		Name: "sleep.day", Effect: EffectRead, Method: http.MethodGet, Path: "/sleep-service/sleep/dailySleepData",
+		Query:       "date={date}",
+		Description: "One night: stages, scores, naps, breathing, body battery change and overnight HRV.",
+	},
+	{
+		Name: "sleep.range", Effect: EffectRead, Method: http.MethodGet, Path: "/sleep-service/stats/sleep/daily/{start}/{end}",
+		Description: "Sleep for each day, at most 28 days.",
+	},
+	{
+		Name: "sleep.weekly", Effect: EffectRead, Method: http.MethodGet, Path: "/sleep-service/stats/sleep/weekly/{end}/{weeks=12}",
+		Description: "Average sleep for each week up to a date.",
+	},
+	{
+		Name: "sleep.scores", Effect: EffectRead, Method: http.MethodGet, Path: "/sleep-service/stats/daily/sleep/score/{start}/{end}",
+		Description: "Sleep scores for each day, at most 85 days.",
+	},
+	{
+		Name: "sleep.naps", Effect: EffectRead, Method: http.MethodGet, Path: "/sleep-service/sleep/naps/{date}",
+		Query:       "includeOverlaps=true",
+		Description: "Naps on one day.",
+	},
+	{
+		Name: "hrv.day", Effect: EffectRead, Method: http.MethodGet, Path: "/hrv-service/hrv/{date}",
+		Description: "One night's HRV with its readings, status and baseline.",
+	},
+	{
+		Name: "hrv.range", Effect: EffectRead, Method: http.MethodGet, Path: "/hrv-service/hrv/daily/{start}/{end}",
+		Description: "HRV status and averages for each night.",
+	},
+	{
+		Name: "body_battery.range", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/bodyBattery/reports/daily",
+		Query:       "startDate={start}&endDate={end}",
+		Description: "Body battery charged, drained and its curve, for each day.",
+	},
+	{
+		Name: "body_battery.events", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/bodyBattery/events/{date}",
+		Description: "What charged and drained body battery on one day.",
+	},
+	{
+		Name: "stress.day", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/dailyStress/{date}",
+		Description: "One day's stress and body battery readings.",
+	},
+	{
+		Name: "stress.range", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/stress/daily/{start}/{end}",
+		Description: "Average stress for each day, at most 28 days.",
+	},
+	{
+		Name: "readiness.day", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/trainingreadiness/{date}",
+		Description: "Training readiness and the factors behind it.",
+	},
+	{
+		Name: "readiness.range", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/trainingreadiness/{start}/{end}",
+		Description: "Training readiness between two dates. A day can have several entries.",
+	},
+	{
+		Name: "health_status.day", Effect: EffectRead, Method: http.MethodGet, Path: "/healthstatus-service/healthstatus/summary/{date}",
+		Description: "Health Status: whether overnight heart rate, HRV, breathing, skin temperature and blood oxygen are in the usual range.",
+	},
+	{
+		Name: "health_status.range", Effect: EffectRead, Method: http.MethodGet, Path: "/healthstatus-service/healthstatus/summary/{start}/{end}",
+		Description: "Health Status for each day.",
+	},
 
 	// Daily health.
-	read("day.summary", "/usersummary-service/usersummary/daily/{display_name}", "calendarDate={date}", "One day's totals: steps, distance, calories, floors, heart rate, stress, body battery and intensity minutes."),
-	read("day.summaries", "/usersummary-service/v2/dailysummaries", "startDate={start}&endDate={end}", "day.summary for each day between two dates."),
-	read("day.events", "/wellness-service/wellness/dailyEvents", "calendarDate={date}", "Movement Garmin detected without a recording."),
-	read("steps.day", "/wellness-service/wellness/dailySummaryChart/{display_name}", "date={date}", "Steps for each 15 minutes of a day."),
-	read("steps.range", "/usersummary-service/stats/steps/daily/{start}/{end}", "", "Steps and goal for each day, at most 28 days."),
-	read("steps.weekly", "/usersummary-service/stats/steps/weekly/{end}/{weeks=12}", "", "Average steps for each week."),
-	read("steps.goal", "/wellness-service/wellness/wellness-goals/consolidated/steps/{date}", "", "The step goal."),
-	read("heart_rate.day", "/wellness-service/wellness/dailyHeartRate/{display_name}", "date={date}", "One day's heart rate readings with resting, lowest and highest."),
-	read("heart_rate.range", "/usersummary-service/stats/heartRate/daily/{start}/{end}", "", "Resting, lowest and highest heart rate for each day, at most 28 days."),
-	read("intensity_minutes.day", "/wellness-service/wellness/daily/im/{date}", "", "Intensity minutes on one day and in its week."),
-	read("intensity_minutes.weekly", "/usersummary-service/stats/im/weekly/{start}/{end}", "", "Intensity minutes for each week."),
-	read("breathing.day", "/wellness-service/wellness/daily/respiration/{date}", "", "Breathing rate through one day."),
-	read("blood_oxygen.day", "/wellness-service/wellness/daily/spo2acclimation/{date}", "", "Blood oxygen and altitude acclimation on one day."),
-	read("floors.range", "/usersummary-service/stats/floors/daily/{start}/{end}", "", "Floors climbed for each day, at most 28 days."),
-	read("calories.range", "/usersummary-service/stats/daily/{start}/{end}", "statsType=CALORIES&currentDate={end}", "Active, resting and total calories for each day, at most 28 days."),
-	read("hydration.day", "/usersummary-service/usersummary/hydration/allData/{date}", "", "Drinks, goal and sweat loss on one day."),
-	read("lifestyle.day", "/lifestylelogging-service/dailyLog/{date}", "", "Lifestyle logging on one day, such as alcohol or caffeine."),
-	read("lifestyle.behaviours", "/lifestylelogging-service/behaviours/{date}", "", "The behaviours lifestyle logging can track, with their ids."),
-	read("jet_lag.day", "/jetlag-service/jetlag/status/daily/{date}", "", "Jet lag advice for one day of a trip."),
-	read("health_snapshots.range", "/wellnessactivity-service/activity/summary/range/{start}/{end}", "", "Health Snapshot recordings."),
+	{
+		Name: "day.summary", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/usersummary/daily/{display_name}",
+		Query:       "calendarDate={date}",
+		Description: "One day's totals: steps, distance, calories, floors, heart rate, stress, body battery and intensity minutes.",
+	},
+	{
+		Name: "day.summaries", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/v2/dailysummaries",
+		Query:       "startDate={start}&endDate={end}",
+		Description: "day.summary for each day between two dates.",
+	},
+	{
+		Name: "day.events", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/dailyEvents",
+		Query:       "calendarDate={date}",
+		Description: "Movement Garmin detected without a recording.",
+	},
+	{
+		Name: "steps.day", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/dailySummaryChart/{display_name}",
+		Query:       "date={date}",
+		Description: "Steps for each 15 minutes of a day.",
+	},
+	{
+		Name: "steps.range", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/steps/daily/{start}/{end}",
+		Description: "Steps and goal for each day, at most 28 days.",
+	},
+	{
+		Name: "steps.weekly", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/steps/weekly/{end}/{weeks=12}",
+		Description: "Average steps for each week.",
+	},
+	{
+		Name: "steps.goal", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/wellness-goals/consolidated/steps/{date}",
+		Description: "The step goal.",
+	},
+	{
+		Name: "heart_rate.day", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/dailyHeartRate/{display_name}",
+		Query:       "date={date}",
+		Description: "One day's heart rate readings with resting, lowest and highest.",
+	},
+	{
+		Name: "heart_rate.range", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/heartRate/daily/{start}/{end}",
+		Description: "Resting, lowest and highest heart rate for each day, at most 28 days.",
+	},
+	{
+		Name: "intensity_minutes.day", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/daily/im/{date}",
+		Description: "Intensity minutes on one day and in its week.",
+	},
+	{
+		Name: "intensity_minutes.weekly", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/im/weekly/{start}/{end}",
+		Description: "Intensity minutes for each week.",
+	},
+	{
+		Name: "breathing.day", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/daily/respiration/{date}",
+		Description: "Breathing rate through one day.",
+	},
+	{
+		Name: "blood_oxygen.day", Effect: EffectRead, Method: http.MethodGet, Path: "/wellness-service/wellness/daily/spo2acclimation/{date}",
+		Description: "Blood oxygen and altitude acclimation on one day.",
+	},
+	{
+		Name: "floors.range", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/floors/daily/{start}/{end}",
+		Description: "Floors climbed for each day, at most 28 days.",
+	},
+	{
+		Name: "calories.range", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/daily/{start}/{end}",
+		Query:       "statsType=CALORIES&currentDate={end}",
+		Description: "Active, resting and total calories for each day, at most 28 days.",
+	},
+	{
+		Name: "hydration.day", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/usersummary/hydration/allData/{date}",
+		Description: "Drinks, goal and sweat loss on one day.",
+	},
+	{
+		Name: "lifestyle.day", Effect: EffectRead, Method: http.MethodGet, Path: "/lifestylelogging-service/dailyLog/{date}",
+		Description: "Lifestyle logging on one day, such as alcohol or caffeine.",
+	},
+	{
+		Name: "lifestyle.behaviours", Effect: EffectRead, Method: http.MethodGet, Path: "/lifestylelogging-service/behaviours/{date}",
+		Description: "The behaviours lifestyle logging can track, with their ids.",
+	},
+	{
+		Name: "jet_lag.day", Effect: EffectRead, Method: http.MethodGet, Path: "/jetlag-service/jetlag/status/daily/{date}",
+		Description: "Jet lag advice for one day of a trip.",
+	},
+	{
+		Name: "health_snapshots.range", Effect: EffectRead, Method: http.MethodGet, Path: "/wellnessactivity-service/activity/summary/range/{start}/{end}",
+		Description: "Health Snapshot recordings.",
+	},
 
 	// Body.
-	read("weight.range", "/weight-service/weight/dateRange", "startDate={start}&endDate={end}", "Weight and body composition. Weights are in grams."),
-	read("weight.weigh_ins", "/weight-service/weight/range/{start}/{end}", "includeAll=true", "Every weigh-in, with the samplePk weight.erase needs."),
-	read("weight.latest", "/weight-service/weight/latest", "date={date}&ignorePriority=true", "The latest weigh-in up to a date."),
-	read("blood_pressure.range", "/bloodpressure-service/bloodpressure/range/{start}/{end}", "includeAll=true", "Blood pressure readings, with the version blood_pressure.erase needs."),
+	{
+		Name: "weight.range", Effect: EffectRead, Method: http.MethodGet, Path: "/weight-service/weight/dateRange",
+		Query:       "startDate={start}&endDate={end}",
+		Description: "Weight and body composition. Weights are in grams.",
+	},
+	{
+		Name: "weight.weigh_ins", Effect: EffectRead, Method: http.MethodGet, Path: "/weight-service/weight/range/{start}/{end}",
+		Query:       "includeAll=true",
+		Description: "Every weigh-in, with the samplePk weight.erase needs.",
+	},
+	{
+		Name: "weight.latest", Effect: EffectRead, Method: http.MethodGet, Path: "/weight-service/weight/latest",
+		Query:       "date={date}&ignorePriority=true",
+		Description: "The latest weigh-in up to a date.",
+	},
+	{
+		Name: "blood_pressure.range", Effect: EffectRead, Method: http.MethodGet, Path: "/bloodpressure-service/bloodpressure/range/{start}/{end}",
+		Query:       "includeAll=true",
+		Description: "Blood pressure readings, with the version blood_pressure.erase needs.",
+	},
 
 	// Fitness.
-	read("fitness.training_status", "/metrics-service/metrics/trainingstatus/aggregated/{date}", "", "Training status, load balance and VO2 max on one day."),
-	read("fitness.training_status_weekly", "/metrics-service/metrics/trainingstatus/weekly/{display_name}", "fromCalendarDate={start}&toCalendarDate={end}", "Training status and load for each week."),
-	read("fitness.load_balance", "/metrics-service/metrics/trainingloadbalance/latest/{date}", "", "Four-week load split into low aerobic, high aerobic and anaerobic."),
-	read("fitness.vo2_max", "/metrics-service/metrics/maxmet/{aggregation=daily}/{start}/{end}", "sport={sport?}", "VO2 max over time. aggregation is daily, weekly or monthly."),
-	read("fitness.vo2_max_latest", "/metrics-service/metrics/maxmet/latest/{date}", "", "The latest VO2 max for running and cycling."),
-	read("fitness.race_predictions", "/metrics-service/metrics/racepredictions/latest/{display_name}", "", "Predicted 5 km, 10 km, half marathon and marathon times, in seconds."),
-	read("fitness.race_predictions_range", "/metrics-service/metrics/racepredictions/{aggregation=daily}/{display_name}", "fromCalendarDate={start}&toCalendarDate={end}", "Race predictions over time. aggregation is daily or monthly, over at most a year."),
-	read("fitness.endurance_score", "/metrics-service/metrics/endurancescore/stats", "startDate={start}&endDate={end}&aggregation={aggregation=weekly}", "Endurance score over time."),
-	read("fitness.hill_score", "/metrics-service/metrics/hillscore/stats", "startDate={start}&endDate={end}&aggregation={aggregation=daily}", "Hill score over time."),
-	read("fitness.running_tolerance", "/metrics-service/metrics/runningtolerance/stats", "startDate={start}&endDate={end}&aggregation={aggregation=weekly}", "Running tolerance: how much running load the body is ready for."),
-	read("fitness.running_economy", "/metrics-service/metrics/runningeconomy/latest/{date}", "", "Running economy. Needs a heart rate strap that measures step speed loss."),
-	read("fitness.cycling_ability", "/metrics-service/metrics/cycling-ability/latest", "calendarDate={date}", "Cycling ability: aerobic endurance, aerobic capacity and anaerobic capacity."),
-	read("fitness.heat_altitude", "/metrics-service/metrics/heataltitudeacclimation/latest/{date}", "", "Heat and altitude acclimation."),
-	read("fitness.fitness_age", "/fitnessage-service/fitnessage/v2/{date}", "", "Fitness age, what drives it and how low it could go."),
-	read("fitness.lactate_threshold", "/biometric-service/biometric/latestLactateThreshold", "", "Lactate threshold pace and heart rate."),
-	read("fitness.cycling_ftp", "/biometric-service/biometric/latestFunctionalThresholdPower/CYCLING", "", "Cycling FTP."),
-	read("fitness.ftp_range", "/biometric-service/stats/functionalThresholdPower/range/{start}/{end}", "sport={sport=RUNNING}&aggregation={aggregation=daily}&aggregationStrategy=LATEST", "Threshold power over time. sport is RUNNING or CYCLING."),
-	read("fitness.power_curve", "/fitnessstats-service/powerCurve", "startDate={start}&endDate={end}&sport={sport=cycling}", "Best power for each duration between two dates."),
-	read("fitness.heart_rate_zones", "/biometric-service/heartRateZones/v2", "generateDefaults=false", "Heart rate zones for each sport. zones.set_heart_rate takes this list back, edited."),
-	read("fitness.power_zones", "/biometric-service/powerZones/sports/all", "", "Power zones for each sport. zones.set_power takes this list back, edited."),
-	read("fitness.current", "/userprofile-service/biometric/current/{display_name}", "", "Current height, weight, VO2 max, threshold and FTP."),
-	read("records.list", "/personalrecord-service/personalrecord/prs/{display_name}", "includeHistory={include_history=false}", "Personal records."),
-	read("records.types", "/personalrecord-service/personalrecordtype/prtypes/{display_name}", "", "What each personal record typeId means."),
-	read("records.candidates", "/personalrecord-service/personalrecordcandidate/{display_name}", "", "Personal records waiting to be accepted."),
-	read("totals.lifetime", "/usersummary-service/stats/connectLifetimeTotals/{display_name}", "", "Lifetime totals."),
-	read("goals.list", "/goal-service/goal/goals", "status={status=active}&start={offset=1}&limit={limit=30}&sortOrder=asc", "Activity goals. status is active, future or past."),
-	read("goals.daily", "/goal-service/goal/user/effective/{date}", "", "Goals for intensity minutes, floors and drinks."),
-	read("badges.earned", "/badge-service/badge/earned", "", "Badges earned."),
-	read("badges.available", "/badge-service/badge/available", "", "Badges still to earn."),
+	{
+		Name: "fitness.training_status", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/trainingstatus/aggregated/{date}",
+		Description: "Training status, load balance and VO2 max on one day.",
+	},
+	{
+		Name: "fitness.training_status_weekly", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/trainingstatus/weekly/{display_name}",
+		Query:       "fromCalendarDate={start}&toCalendarDate={end}",
+		Description: "Training status and load for each week.",
+	},
+	{
+		Name: "fitness.load_balance", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/trainingloadbalance/latest/{date}",
+		Description: "Four-week load split into low aerobic, high aerobic and anaerobic.",
+	},
+	{
+		Name: "fitness.vo2_max", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/maxmet/{aggregation=daily}/{start}/{end}",
+		Query:       "sport={sport?}",
+		Description: "VO2 max over time. aggregation is daily, weekly or monthly.",
+	},
+	{
+		Name: "fitness.vo2_max_latest", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/maxmet/latest/{date}",
+		Description: "The latest VO2 max for running and cycling.",
+	},
+	{
+		Name: "fitness.race_predictions", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/racepredictions/latest/{display_name}",
+		Description: "Predicted 5 km, 10 km, half marathon and marathon times, in seconds.",
+	},
+	{
+		Name: "fitness.race_predictions_range", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/racepredictions/{aggregation=daily}/{display_name}",
+		Query:       "fromCalendarDate={start}&toCalendarDate={end}",
+		Description: "Race predictions over time. aggregation is daily or monthly, over at most a year.",
+	},
+	{
+		Name: "fitness.endurance_score", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/endurancescore/stats",
+		Query:       "startDate={start}&endDate={end}&aggregation={aggregation=weekly}",
+		Description: "Endurance score over time.",
+	},
+	{
+		Name: "fitness.hill_score", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/hillscore/stats",
+		Query:       "startDate={start}&endDate={end}&aggregation={aggregation=daily}",
+		Description: "Hill score over time.",
+	},
+	{
+		Name: "fitness.running_tolerance", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/runningtolerance/stats",
+		Query:       "startDate={start}&endDate={end}&aggregation={aggregation=weekly}",
+		Description: "Running tolerance: how much running load the body is ready for.",
+	},
+	{
+		Name: "fitness.running_economy", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/runningeconomy/latest/{date}",
+		Description: "Running economy. Needs a heart rate strap that measures step speed loss.",
+	},
+	{
+		Name: "fitness.cycling_ability", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/cycling-ability/latest",
+		Query:       "calendarDate={date}",
+		Description: "Cycling ability: aerobic endurance, aerobic capacity and anaerobic capacity.",
+	},
+	{
+		Name: "fitness.heat_altitude", Effect: EffectRead, Method: http.MethodGet, Path: "/metrics-service/metrics/heataltitudeacclimation/latest/{date}",
+		Description: "Heat and altitude acclimation.",
+	},
+	{
+		Name: "fitness.fitness_age", Effect: EffectRead, Method: http.MethodGet, Path: "/fitnessage-service/fitnessage/v2/{date}",
+		Description: "Fitness age, what drives it and how low it could go.",
+	},
+	{
+		Name: "fitness.lactate_threshold", Effect: EffectRead, Method: http.MethodGet, Path: "/biometric-service/biometric/latestLactateThreshold",
+		Description: "Lactate threshold pace and heart rate.",
+	},
+	{
+		Name: "fitness.cycling_ftp", Effect: EffectRead, Method: http.MethodGet, Path: "/biometric-service/biometric/latestFunctionalThresholdPower/CYCLING",
+		Description: "Cycling FTP.",
+	},
+	{
+		Name: "fitness.ftp_range", Effect: EffectRead, Method: http.MethodGet, Path: "/biometric-service/stats/functionalThresholdPower/range/{start}/{end}",
+		Query:       "sport={sport=RUNNING}&aggregation={aggregation=daily}&aggregationStrategy=LATEST",
+		Description: "Threshold power over time. sport is RUNNING or CYCLING.",
+	},
+	{
+		Name: "fitness.power_curve", Effect: EffectRead, Method: http.MethodGet, Path: "/fitnessstats-service/powerCurve",
+		Query:       "startDate={start}&endDate={end}&sport={sport=cycling}",
+		Description: "Best power for each duration between two dates.",
+	},
+	{
+		Name: "fitness.heart_rate_zones", Effect: EffectRead, Method: http.MethodGet, Path: "/biometric-service/heartRateZones/v2",
+		Query:       "generateDefaults=false",
+		Description: "Heart rate zones for each sport. zones.set_heart_rate takes this list back, edited.",
+	},
+	{
+		Name: "fitness.power_zones", Effect: EffectRead, Method: http.MethodGet, Path: "/biometric-service/powerZones/sports/all",
+		Description: "Power zones for each sport. zones.set_power takes this list back, edited.",
+	},
+	{
+		Name: "fitness.current", Effect: EffectRead, Method: http.MethodGet, Path: "/userprofile-service/biometric/current/{display_name}",
+		Description: "Current height, weight, VO2 max, threshold and FTP.",
+	},
+	{
+		Name: "records.list", Effect: EffectRead, Method: http.MethodGet, Path: "/personalrecord-service/personalrecord/prs/{display_name}",
+		Query:       "includeHistory={include_history=false}",
+		Description: "Personal records.",
+	},
+	{
+		Name: "records.types", Effect: EffectRead, Method: http.MethodGet, Path: "/personalrecord-service/personalrecordtype/prtypes/{display_name}",
+		Description: "What each personal record typeId means.",
+	},
+	{
+		Name: "records.candidates", Effect: EffectRead, Method: http.MethodGet, Path: "/personalrecord-service/personalrecordcandidate/{display_name}",
+		Description: "Personal records waiting to be accepted.",
+	},
+	{
+		Name: "totals.lifetime", Effect: EffectRead, Method: http.MethodGet, Path: "/usersummary-service/stats/connectLifetimeTotals/{display_name}",
+		Description: "Lifetime totals.",
+	},
+	{
+		Name: "goals.list", Effect: EffectRead, Method: http.MethodGet, Path: "/goal-service/goal/goals",
+		Query:       "status={status=active}&start={offset=1}&limit={limit=30}&sortOrder=asc",
+		Description: "Activity goals. status is active, future or past.",
+	},
+	{
+		Name: "goals.daily", Effect: EffectRead, Method: http.MethodGet, Path: "/goal-service/goal/user/effective/{date}",
+		Description: "Goals for intensity minutes, floors and drinks.",
+	},
+	{
+		Name: "badges.earned", Effect: EffectRead, Method: http.MethodGet, Path: "/badge-service/badge/earned",
+		Description: "Badges earned.",
+	},
+	{
+		Name: "badges.available", Effect: EffectRead, Method: http.MethodGet, Path: "/badge-service/badge/available",
+		Description: "Badges still to earn.",
+	},
 
 	// Gear, courses and devices.
-	read("gear.list", "/gear-service/gear/v2/list", "start={offset=0}&limit={limit=100}&gearStatuses={status?}", "Shoes, bikes and other gear. status is ACTIVE or RETIRED."),
-	read("gear.get", "/gear-service/gear/v2/{gear_id}", "", "One piece of gear in full. gear.update takes this object back, edited."),
-	read("gear.stats", "/gear-service/gear/stats/{gear_id}", "", "Distance and number of activities for one piece of gear."),
-	read("gear.activities", "/activitylist-service/activities/{gear_id}/gear", "start={offset=0}&limit={limit=20}", "Activities one piece of gear was used in."),
-	read("gear.types", "/gear-service/gear/v2/user-gear-types", "", "The kinds of gear."),
-	read("courses.list", "/course-service/course/owner/{display_name}", "", "Saved courses."),
-	read("courses.get", "/course-service/course/{course_id}", "", "One course with every point."),
-	read("courses.metadata", "/course-service/course/metadata/{course_id}", "", "One course's name, sport, distance and privacy."),
-	read("courses.climbs", "/course-service/course/climbs/onroute/{course_id}", "", "The climbs on a course."),
-	read("courses.pace_plans", "/course-service/pacebands", "", "PacePro pace plans."),
-	read("courses.from_activity", "/course-service/course/convert/activity/{activity_id}", "", "An activity's track as an unsaved course, which courses.create takes."),
-	read("devices.list", "/device-service/deviceregistration/devices", "", "Registered devices with everything Garmin knows about them."),
-	read("devices.last_used", "/device-service/deviceservice/mylastused", "", "The device that synced last, and when."),
-	read("devices.primary", "/web-gateway/device-info/primary-training-device", "", "Which devices are the primary training device and primary wearable."),
-	read("devices.pending", "/device-service/devicemessage/messages", "", "What is waiting to sync to the devices."),
-	read("devices.solar", "/device-service/devicemonitoring/solargain/{device_id}/{start}/{end}", "", "Solar charging for each day."),
-	read("devices.sensors", "/device-service/sensors", "", "Paired sensors."),
-	read("profile.settings", "/userprofile-service/userprofile/user-settings", "", "Units, sleep times, birth date, sex, height, weight and training days."),
+	{
+		Name: "gear.list", Effect: EffectRead, Method: http.MethodGet, Path: "/gear-service/gear/v2/list",
+		Query:       "start={offset=0}&limit={limit=100}&gearStatuses={status?}",
+		Description: "Shoes, bikes and other gear. status is ACTIVE or RETIRED.",
+	},
+	{
+		Name: "gear.get", Effect: EffectRead, Method: http.MethodGet, Path: "/gear-service/gear/v2/{gear_id}",
+		Description: "One piece of gear in full. gear.update takes this object back, edited.",
+	},
+	{
+		Name: "gear.stats", Effect: EffectRead, Method: http.MethodGet, Path: "/gear-service/gear/stats/{gear_id}",
+		Description: "Distance and number of activities for one piece of gear.",
+	},
+	{
+		Name: "gear.activities", Effect: EffectRead, Method: http.MethodGet, Path: "/activitylist-service/activities/{gear_id}/gear",
+		Query:       "start={offset=0}&limit={limit=20}",
+		Description: "Activities one piece of gear was used in.",
+	},
+	{
+		Name: "gear.types", Effect: EffectRead, Method: http.MethodGet, Path: "/gear-service/gear/v2/user-gear-types",
+		Description: "The kinds of gear.",
+	},
+	{
+		Name: "courses.list", Effect: EffectRead, Method: http.MethodGet, Path: "/course-service/course/owner/{display_name}",
+		Description: "Saved courses.",
+	},
+	{
+		Name: "courses.get", Effect: EffectRead, Method: http.MethodGet, Path: "/course-service/course/{course_id}",
+		Description: "One course with every point.",
+	},
+	{
+		Name: "courses.metadata", Effect: EffectRead, Method: http.MethodGet, Path: "/course-service/course/metadata/{course_id}",
+		Description: "One course's name, sport, distance and privacy.",
+	},
+	{
+		Name: "courses.climbs", Effect: EffectRead, Method: http.MethodGet, Path: "/course-service/course/climbs/onroute/{course_id}",
+		Description: "The climbs on a course.",
+	},
+	{
+		Name: "courses.pace_plans", Effect: EffectRead, Method: http.MethodGet, Path: "/course-service/pacebands",
+		Description: "PacePro pace plans.",
+	},
+	{
+		Name: "courses.from_activity", Effect: EffectRead, Method: http.MethodGet, Path: "/course-service/course/convert/activity/{activity_id}",
+		Description: "An activity's track as an unsaved course, which courses.create takes.",
+	},
+	{
+		Name: "devices.list", Effect: EffectRead, Method: http.MethodGet, Path: "/device-service/deviceregistration/devices",
+		Description: "Registered devices with everything Garmin knows about them.",
+	},
+	{
+		Name: "devices.last_used", Effect: EffectRead, Method: http.MethodGet, Path: "/device-service/deviceservice/mylastused",
+		Description: "The device that synced last, and when.",
+	},
+	{
+		Name: "devices.primary", Effect: EffectRead, Method: http.MethodGet, Path: "/web-gateway/device-info/primary-training-device",
+		Description: "Which devices are the primary training device and primary wearable.",
+	},
+	{
+		Name: "devices.pending", Effect: EffectRead, Method: http.MethodGet, Path: "/device-service/devicemessage/messages",
+		Description: "What is waiting to sync to the devices.",
+	},
+	{
+		Name: "devices.solar", Effect: EffectRead, Method: http.MethodGet, Path: "/device-service/devicemonitoring/solargain/{device_id}/{start}/{end}",
+		Description: "Solar charging for each day.",
+	},
+	{
+		Name: "devices.sensors", Effect: EffectRead, Method: http.MethodGet, Path: "/device-service/sensors",
+		Description: "Paired sensors.",
+	},
+	{
+		Name: "profile.settings", Effect: EffectRead, Method: http.MethodGet, Path: "/userprofile-service/userprofile/user-settings",
+		Description: "Units, sleep times, birth date, sex, height, weight and training days.",
+	},
 
 	// Food.
-	read("food.day", "/nutrition-service/food/logs/{date}", "includeGoals=true&includeNutrition=true", "Food logged on one day, with goals."),
-	read("food.calories", "/nutrition-service/calorie/summary/daily", "startDate={start}&endDate={end}&currentDate={end}&isDataForReport=true", "Calories eaten for each meal and day."),
-}
-
-// --- helpers ---
-
-func read(name EndpointName, path, query, description string) Endpoint {
-	return Endpoint{Name: name, Effect: EffectRead, Method: http.MethodGet, Path: path, Query: query, Description: description}
+	{
+		Name: "food.day", Effect: EffectRead, Method: http.MethodGet, Path: "/nutrition-service/food/logs/{date}",
+		Query:       "includeGoals=true&includeNutrition=true",
+		Description: "Food logged on one day, with goals.",
+	},
+	{
+		Name: "food.calories", Effect: EffectRead, Method: http.MethodGet, Path: "/nutrition-service/calorie/summary/daily",
+		Query:       "startDate={start}&endDate={end}&currentDate={end}&isDataForReport=true",
+		Description: "Calories eaten for each meal and day.",
+	},
 }

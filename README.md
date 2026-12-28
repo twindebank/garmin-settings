@@ -80,7 +80,7 @@ $ garmin-settings call workouts.schedule workout_id=123 -body '{"date":"2026-02-
 ## Garmin Connect endpoints
 
 `connect.Endpoints()` lists the routes `Client.Call` can use, each with its parameters, a description and an
-`Effect`: `read`, `change` or `erase`. An `erase` deletes something Garmin cannot give back.
+`Effect`: `read`, `change` or `erase`. An `erase` deletes or overwrites something Garmin keeps no copy of.
 
 ```go
 client := connect.New(api)

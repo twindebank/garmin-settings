@@ -481,6 +481,11 @@ func callEndpoint(ctx context.Context, client *connect.Client, args []string) er
 	if err != nil {
 		return err
 	}
+	if len(rsp) == 0 {
+		// On stderr, so a script reading the JSON gets none.
+		fmt.Fprintln(os.Stderr, "Garmin returned no data")
+		return nil
+	}
 	stdout := newOutput(os.Stdout)
 	stdout.println(string(rsp))
 	return stdout.Err()

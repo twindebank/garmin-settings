@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
+	"strings"
 
 	"github.com/twindebank/garmin-settings/garmin"
 )
@@ -33,8 +35,8 @@ const (
 	FormatCSV FileFormat = "csv"
 )
 
-// maxOriginalBytes stops a damaged or hostile archive from filling memory. A day-long activity is under 20 MB.
-const maxOriginalBytes = 100 << 20
+// maxRecordingBytes stops a damaged or hostile archive from filling memory. A day-long activity is under 20 MB.
+const maxRecordingBytes = 100 << 20
 
 // ErrFormat is returned for a kind Garmin does not offer in the format asked for.
 var ErrFormat = errors.New("Garmin does not offer that format")
@@ -57,59 +59,68 @@ func (c *Client) Download(ctx context.Context, params DownloadParams) ([]byte, e
 		return nil, err
 	}
 	if params.Kind == FileActivity && params.Format == FormatFIT {
-		return unzipOriginal(content)
+		return unzipRecording(content)
 	}
 	return content, nil
 }
 
 // --- helpers ---
 
-func downloadRoute(params DownloadParams) (Target, error) {
+func downloadRoute(params DownloadParams) (Route, error) {
 	switch params.Kind {
 	case FileActivity:
 		switch params.Format {
 		case FormatFIT:
-			return Target{Path: fmt.Sprintf("/download-service/files/activity/%d", params.ID)}, nil
+			return Route{Path: fmt.Sprintf("/download-service/files/activity/%d", params.ID)}, nil
 		case FormatGPX, FormatTCX, FormatKML, FormatCSV:
-			return Target{Path: fmt.Sprintf("/download-service/export/%s/activity/%d", params.Format, params.ID)}, nil
+			return Route{Path: fmt.Sprintf("/download-service/export/%s/activity/%d", params.Format, params.ID)}, nil
 		}
 	case FileCourse:
 		switch params.Format {
 		case FormatGPX:
-			return Target{Path: fmt.Sprintf("/course-service/course/gpx/%d", params.ID)}, nil
+			return Route{Path: fmt.Sprintf("/course-service/course/gpx/%d", params.ID)}, nil
 		case FormatFIT:
-			return Target{
+			return Route{
 				Path:  fmt.Sprintf("/course-service/course/fit/%d/0", params.ID),
 				Query: url.Values{"elevation": {"true"}},
 			}, nil
 		}
 	case FileWorkout:
 		if params.Format == FormatFIT {
-			return Target{Path: fmt.Sprintf("/workout-service/workout/FIT/%d", params.ID)}, nil
+			return Route{Path: fmt.Sprintf("/workout-service/workout/FIT/%d", params.ID)}, nil
 		}
 	}
-	return Target{}, fmt.Errorf("%w: %s as %s", ErrFormat, params.Kind, params.Format)
+	return Route{}, fmt.Errorf("%w: %s as %s", ErrFormat, params.Kind, params.Format)
 }
 
-// unzipOriginal takes the recording out of the archive Garmin wraps it in.
-func unzipOriginal(archive []byte) ([]byte, error) {
+// unzipRecording takes the recording out of the archive Garmin wraps it in.
+func unzipRecording(archive []byte) ([]byte, error) {
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, fmt.Errorf("open the activity archive: %w", err)
 	}
-	if len(reader.File) == 0 {
-		return nil, errors.New("the activity archive is empty")
+	// An activity imported from a GPX or TCX file has no FIT recording, and its archive holds that file.
+	var names []string
+	var recording *zip.File
+	for _, file := range reader.File {
+		names = append(names, file.Name)
+		if recording == nil && strings.EqualFold(path.Ext(file.Name), ".fit") {
+			recording = file
+		}
 	}
-	file, err := reader.File[0].Open()
+	if recording == nil {
+		return nil, fmt.Errorf("the activity has no FIT recording, only: %s", strings.Join(names, ", "))
+	}
+	file, err := recording.Open()
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", reader.File[0].Name, err)
+		return nil, fmt.Errorf("open %s: %w", recording.Name, err)
 	}
-	content, err := io.ReadAll(io.LimitReader(file, maxOriginalBytes+1))
+	content, err := io.ReadAll(io.LimitReader(file, maxRecordingBytes+1))
 	if err := errors.Join(err, file.Close()); err != nil {
-		return nil, fmt.Errorf("read %s: %w", reader.File[0].Name, err)
+		return nil, fmt.Errorf("read %s: %w", recording.Name, err)
 	}
-	if len(content) > maxOriginalBytes {
-		return nil, fmt.Errorf("%s is over %d MB", reader.File[0].Name, maxOriginalBytes>>20)
+	if len(content) > maxRecordingBytes {
+		return nil, fmt.Errorf("%s is over %d MB", recording.Name, maxRecordingBytes>>20)
 	}
 	return content, nil
 }

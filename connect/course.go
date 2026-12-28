@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 
 	"github.com/twindebank/garmin-settings/garmin"
 )
@@ -67,18 +68,22 @@ type Course struct {
 
 // ImportCourse saves a route file as a private course.
 func (c *Client) ImportCourse(ctx context.Context, params ImportCourseParams) (Course, error) {
+	var problems []error
 	sportID, ok := courseSportIDs[params.Sport]
 	if !ok {
-		return Course{}, fmt.Errorf("Garmin courses have no sport %q", params.Sport)
+		problems = append(problems, fmt.Errorf("Garmin courses have no sport %q", params.Sport))
 	}
 	if params.Name == "" {
-		return Course{}, errors.New("a course needs a name")
+		problems = append(problems, errors.New("a course needs a name"))
 	}
 	if len([]rune(params.Name)) > maxCourseNameLength {
-		return Course{}, fmt.Errorf("a course name can have at most %d characters", maxCourseNameLength)
+		problems = append(problems, fmt.Errorf("a course name can have at most %d characters", maxCourseNameLength))
 	}
 	if len([]rune(params.Description)) > maxCourseDescriptionLength {
-		return Course{}, fmt.Errorf("a course description can have at most %d characters", maxCourseDescriptionLength)
+		problems = append(problems, fmt.Errorf("a course description can have at most %d characters", maxCourseDescriptionLength))
+	}
+	if len(problems) > 0 {
+		return Course{}, errors.Join(problems...)
 	}
 
 	// Garmin parses the file without saving it. A course is only saved by sending the parsed points back.
@@ -131,17 +136,29 @@ func newCourseTrack(raw []json.RawMessage) (courseTrack, error) {
 		if err := json.Unmarshal(encoded, point); err != nil {
 			return courseTrack{}, fmt.Errorf("decode point %d: %w", i, err)
 		}
-		if point.Elevation == nil {
-			// Garmin refuses a point with no height.
-			point.Elevation = new(float64)
-		}
 		if i > 0 {
 			track.distanceMetres += metresBetween(track.points[i-1], *point)
 		}
 		distance := track.distanceMetres
 		point.Distance = &distance
 	}
+	fillElevations(track.points)
 	return track, nil
+}
+
+// fillElevations gives a point with no height its neighbour's, since Garmin refuses a point without one. A zero would
+// show as a cliff on the course's profile.
+func fillElevations(points []coursePoint) {
+	known := new(float64)
+	if first := slices.IndexFunc(points, func(point coursePoint) bool { return point.Elevation != nil }); first >= 0 {
+		known = points[first].Elevation
+	}
+	for i := range points {
+		if points[i].Elevation == nil {
+			points[i].Elevation = known
+		}
+		known = points[i].Elevation
+	}
 }
 
 func courseBody(params ImportCourseParams, sportID int, track courseTrack) map[string]any {

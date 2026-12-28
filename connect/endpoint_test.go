@@ -17,28 +17,35 @@ func TestEndpoint_Resolve(t *testing.T) {
 	}
 
 	t.Run("fills in defaults and leaves out optional values", func(t *testing.T) {
-		target, err := endpoint.Resolve(connect.ResolveParams{
+		route, err := endpoint.Resolve(connect.ResolveParams{
 			Values:      map[string]string{"start": "2026-01-31"},
 			DisplayName: "a runner",
 		})
 
 		require.NoError(t, err)
-		require.Equal(t, connect.Target{
+		require.Equal(t, connect.Route{
 			Path:  "/service/a%20runner/2026-01-31/daily",
 			Query: url.Values{"limit": {"20"}, "all": {"true"}},
-		}, target)
+		}, route)
 	})
 
 	t.Run("uses the values given", func(t *testing.T) {
-		target, err := endpoint.Resolve(connect.ResolveParams{
-			Values: map[string]string{"start": "2026-01-31", "aggregation": "weekly", "limit": "5", "sport": "trail running"},
+		route, err := endpoint.Resolve(connect.ResolveParams{
+			Values:      map[string]string{"start": "2026-01-31", "aggregation": "weekly", "limit": "5", "sport": "trail running"},
+			DisplayName: "runner",
 		})
 
 		require.NoError(t, err)
-		require.Equal(t, connect.Target{
-			Path:  "/service//2026-01-31/weekly",
+		require.Equal(t, connect.Route{
+			Path:  "/service/runner/2026-01-31/weekly",
 			Query: url.Values{"limit": {"5"}, "sport": {"trail running"}, "all": {"true"}},
-		}, target)
+		}, route)
+	})
+
+	t.Run("needs the display name when the route has it", func(t *testing.T) {
+		_, err := endpoint.Resolve(connect.ResolveParams{Values: map[string]string{"start": "2026-01-31"}})
+
+		require.EqualError(t, err, "test.range needs the account's display name")
 	})
 
 	tests := []struct {
