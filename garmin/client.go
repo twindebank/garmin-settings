@@ -7,7 +7,8 @@
 // The package is split so the transport concerns stay separate from the domain:
 //
 //	garmin           authentication, tokens, request plumbing, device listing
-//	garmin/settings  the typed settings model, including activity data screens
+//	settings         the typed settings model, including activity data screens
+//	connect          everything else: activities, health, workouts, courses, gear and more
 package garmin
 
 import (
@@ -16,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -75,21 +77,26 @@ type Request struct {
 	Query  url.Values
 	Body   any
 
+	// File is sent as a multipart form in place of Body.
+	File *File
+
 	// Accept overrides the Accept header. This matters more than usual: several Garmin routes
 	// return 406 for the wrong content type even though they exist and would otherwise serve —
 	// the settings-change FIT file is only reachable with application/octet-stream.
 	Accept string
 }
 
+// File is one file to upload.
+type File struct {
+	Name    string
+	Content []byte
+}
+
 // Do sends a request and returns the raw response body. Non-2xx responses become *APIError.
 func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
-	var body io.Reader
-	if req.Body != nil {
-		encoded, err := json.Marshal(req.Body)
-		if err != nil {
-			return nil, fmt.Errorf("encode request body: %w", err)
-		}
-		body = bytes.NewReader(encoded)
+	payload, err := encodePayload(req)
+	if err != nil {
+		return nil, fmt.Errorf("encode request body: %w", err)
 	}
 
 	target := c.baseURL + "/" + strings.TrimLeft(req.Path, "/")
@@ -97,7 +104,7 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 		target += "?" + req.Query.Encode()
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, req.Method, target, body)
+	httpReq, err := http.NewRequestWithContext(ctx, req.Method, target, payload.reader)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
@@ -112,8 +119,8 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	httpReq.Header.Set("Accept", accept)
-	if req.Body != nil {
-		httpReq.Header.Set("Content-Type", "application/json")
+	if payload.contentType != "" {
+		httpReq.Header.Set("Content-Type", payload.contentType)
 	}
 	applyClientHeaders(httpReq.Header)
 
@@ -151,6 +158,38 @@ func (c *Client) DoJSON(ctx context.Context, req Request, out any) error {
 		return fmt.Errorf("decode %s %s response: %w", req.Method, req.Path, err)
 	}
 	return nil
+}
+
+type requestPayload struct {
+	reader      io.Reader
+	contentType string
+}
+
+func encodePayload(req Request) (requestPayload, error) {
+	switch {
+	case req.File != nil:
+		var form bytes.Buffer
+		writer := multipart.NewWriter(&form)
+		part, err := writer.CreateFormFile("file", req.File.Name)
+		if err != nil {
+			return requestPayload{}, fmt.Errorf("add %s to the form: %w", req.File.Name, err)
+		}
+		if _, err := part.Write(req.File.Content); err != nil {
+			return requestPayload{}, fmt.Errorf("add %s to the form: %w", req.File.Name, err)
+		}
+		if err := writer.Close(); err != nil {
+			return requestPayload{}, fmt.Errorf("finish the form: %w", err)
+		}
+		return requestPayload{reader: &form, contentType: writer.FormDataContentType()}, nil
+	case req.Body != nil:
+		encoded, err := json.Marshal(req.Body)
+		if err != nil {
+			return requestPayload{}, err
+		}
+		return requestPayload{reader: bytes.NewReader(encoded), contentType: "application/json"}, nil
+	default:
+		return requestPayload{reader: http.NoBody}, nil
+	}
 }
 
 // applyClientHeaders sets the headers Garmin's API expects from the mobile client. Requests that

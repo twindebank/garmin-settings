@@ -1,7 +1,8 @@
 # garmin-settings
 
-A Go library and CLI for reading and writing **Garmin Connect device settings** over the cloud —
-units, alerts, sync behaviour, training zones, alarms, and activity data screens.
+A Go library and CLI for **Garmin Connect**. It reads and writes device settings, such as units, alerts, alarms and
+activity data screens. It also reads activities, sleep, health and fitness data, and manages workouts, courses, the
+training calendar, gear and goals.
 
 131 settings are catalogued with their value types, so any of them can be set generically. No cable,
 no phone, no `mitmproxy`.
@@ -34,7 +35,8 @@ client.SetDataScreen(ctx, settings.SetDataScreenParams{
 | Package | Responsibility |
 |---|---|
 | `garmin` | authentication, token refresh and persistence, request plumbing, device listing |
-| `garmin/settings` | the typed settings model: catalogue, values, sports, fields, data screens |
+| `settings` | the typed settings model: catalogue, values, sports, fields, data screens |
+| `connect` | everything that is not a device setting: the endpoint list, workouts, courses and files |
 | `cmd/garmin-settings` | CLI over the library |
 
 The split is deliberate: `garmin` knows about HTTP and OAuth and nothing about what a setting means;
@@ -53,7 +55,11 @@ garmin-settings search [term]               find setting names and their value t
 
 garmin-settings screens <device-id>         show activity data screens
 garmin-settings set-screen <device-id> <sport> <page> <field,field,...>
+garmin-settings remove-screen <device-id> <sport> <page>
 garmin-settings fields                      list known data field names
+
+garmin-settings endpoints [term]            list the endpoints 'call' takes
+garmin-settings call <endpoint> [name=value ...] [-body <json>]
 ```
 
 ```console
@@ -66,7 +72,43 @@ $ garmin-settings set 1234567890 HR_ZONE1_FLOOR 95 -sport running
 A bare name that exists in more than one namespace is rejected with the candidates rather than
 guessed at — `START_OF_WEEK` is both a device and a user setting.
 
-## The catalogue
+```console
+$ garmin-settings call sleep.day date=2026-01-31
+$ garmin-settings call workouts.schedule workout_id=123 -body '{"date":"2026-02-01"}'
+```
+
+## Garmin Connect endpoints
+
+`connect.Endpoints()` lists the routes `Client.Call` can use, each with its parameters, a description and an
+`Effect`: `read`, `change` or `erase`. An `erase` deletes or overwrites something Garmin keeps no copy of.
+
+```go
+client := connect.New(api)
+
+night, err := client.Call(ctx, connect.CallParams{
+    Endpoint: "sleep.day", Values: map[string]string{"date": "2026-01-31"},
+})
+
+workout, err := client.CreateWorkout(ctx, connect.Workout{
+    Name: "3 x 1 km", Sport: connect.WorkoutRunning,
+    Steps: []connect.Step{
+        {Kind: connect.StepWarmup, Seconds: 600},
+        {Kind: connect.StepRepeat, Times: 3, Steps: []connect.Step{
+            {Kind: connect.StepInterval, Metres: 1000, Pace: &connect.PaceRange{Fast: "4:20", Slow: "4:40"}},
+            {Kind: connect.StepRecovery, Seconds: 120},
+        }},
+        {Kind: connect.StepCooldown},
+    },
+})
+```
+
+- Some routes only take a whole object. `Call` reads the current one and merges in the fields it was given.
+- `ImportCourse` saves a GPX, TCX or FIT route as a private course.
+- `Download` fetches an activity, course or workout as a file.
+- Garmin accepts a strength exercise name that does not exist. `CheckExercises` finds those before saving.
+- Garmin answers HTTP 429 to deleting a course that was only just saved.
+
+## The settings catalogue
 
 Every setting carries its value `Kind` (`int`, `string`, `bool`, `double`, …), whether it is
 **scoped** to an activity, and whether it is **read-only** (Garmin derives it). That metadata is
@@ -138,8 +180,8 @@ page does not report one already sent.
   are ignored. `DataScreen.Validate` only rejects the impossible direction.
 - **There is no way to force a sync.** The cloud cannot push to the watch — the watch collects changes
   when it next syncs via the phone. `synchronizer-service` is read-only.
-- **Deleting a setting is unsolved.** It needs a `StatefulenessSettingId.DELETED` tombstone against a
-  *numeric* setting id, and that mapping is not yet known. Settings can be overwritten, not removed.
+- **A data screen can be removed, other settings cannot.** `RemoveDataScreen` writes an empty field list and a zone
+  count of 0, which is how Garmin stores a screen removed on the watch. Any other setting can only be overwritten.
 
 ## Provenance
 
