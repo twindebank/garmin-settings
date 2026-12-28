@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -41,8 +42,12 @@ type Endpoint struct {
 	// since Garmin clears whatever a partial object leaves out.
 	CurrentValueEndpoint EndpointName
 
-	// IDField is the body field that repeats the id in the path, on endpoints that have one.
+	// IDField is the body field that holds the object's id. It must match the id in the path, and be left out where the
+	// path has none, since the call makes a new object.
 	IDField string
+
+	// overwrites reports whether a body, its field names in lower case, replaces something Garmin keeps no copy of.
+	overwrites func(fields map[string]json.RawMessage) bool
 }
 
 // Parameter is one value an endpoint's path or query takes.

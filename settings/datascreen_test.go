@@ -178,7 +178,7 @@ func TestClient_RemoveDataScreen(t *testing.T) {
 
 		_, err := client.RemoveDataScreen(context.Background(), params)
 
-		require.EqualError(t, err, "Garmin kept the screen at running/0 page 1")
+		require.EqualError(t, err, "Garmin kept the screen running/0 page 1: [TIME] (1 zones)")
 	})
 }
 

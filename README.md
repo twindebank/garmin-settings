@@ -81,6 +81,7 @@ $ garmin-settings call workouts.schedule workout_id=123 -body '{"date":"2026-02-
 
 `connect.Endpoints()` lists the routes `Client.Call` can use, each with its parameters, a description and an
 `Effect`: `read`, `change` or `erase`. An `erase` deletes or overwrites something Garmin keeps no copy of.
+`Endpoint.CallEffect` also reads the body, since replacing a workout's steps is an erase and renaming it is a change.
 
 ```go
 client := connect.New(api)

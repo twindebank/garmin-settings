@@ -27,7 +27,7 @@ func TestEndpoints(t *testing.T) {
 				parameters[parameter.Name] = true
 			}
 			if endpoint.IDField != "" {
-				require.Len(t, endpoint.Parameters(), 1, endpoint.Name)
+				require.LessOrEqual(t, len(endpoint.Parameters()), 1, endpoint.Name)
 			}
 			require.Regexp(t, `^/[a-z-]+/`, endpoint.Path, endpoint.Name)
 			require.Equal(t, endpoint.Effect == connect.EffectRead, endpoint.Method == http.MethodGet, endpoint.Name)
@@ -91,7 +91,7 @@ func TestClient_Call(t *testing.T) {
 		_, err := client.Call(context.Background(), connect.CallParams{
 			Endpoint: "activity.update",
 			Values:   map[string]string{"activity_id": "7"},
-			Body:     json.RawMessage(`{"activityName":"New"}`),
+			Body:     json.RawMessage(`{"activityName":"Old","activityName":"New"}`),
 		})
 
 		require.NoError(t, err)
@@ -122,6 +122,8 @@ func TestClient_Call(t *testing.T) {
 		{"a body that is not JSON", connect.CallParams{Endpoint: "courses.favorite", Body: json.RawMessage(`{`)}, "the body for courses.favorite is not valid JSON"},
 		{"an id that is a word", connect.CallParams{Endpoint: "workouts.get", Values: map[string]string{"workout_id": "types"}}, `workouts.get: workout_id must be a number, got "types"`},
 		{"a body for another object", connect.CallParams{Endpoint: "workouts.update", Values: map[string]string{"workout_id": "7"}, Body: json.RawMessage(`{"workoutId":8}`)}, "the body's workoutId is 8, but workout_id is 7"},
+		{"an id in another case", connect.CallParams{Endpoint: "workouts.update", Values: map[string]string{"workout_id": "7"}, Body: json.RawMessage(`{"workoutid":8}`)}, "the body's workoutid must be written workoutId"},
+		{"a new object that names an old one", connect.CallParams{Endpoint: "workouts.create", Body: json.RawMessage(`{"workoutId":8}`)}, "workouts.create makes a new object, so its body cannot have workoutId 8"},
 	}
 	for _, test := range tests {
 		t.Run("sends nothing for "+test.name, func(t *testing.T) {
